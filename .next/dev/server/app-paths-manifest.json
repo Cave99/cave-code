@@ -1,7 +1,8 @@
 {
-  "/api/projects/ai-generate/route": "app/api/projects/ai-generate/route.js",
-  "/chat/page": "app/chat/page.js",
-  "/page": "app/page.js",
-  "/projects/[projectId]/page": "app/projects/[projectId]/page.js",
-  "/projects/page": "app/projects/page.js"
+  "/(authenticated)/chat/page": "app/(authenticated)/chat/page.js",
+  "/(authenticated)/home/page": "app/(authenticated)/home/page.js",
+  "/(authenticated)/projects/[projectId]/page": "app/(authenticated)/projects/[projectId]/page.js",
+  "/(authenticated)/projects/page": "app/(authenticated)/projects/page.js",
+  "/(unauthenticated)/page": "app/(unauthenticated)/page.js",
+  "/sign-in/[[...sign-in]]/page": "app/sign-in/[[...sign-in]]/page.js"
 }

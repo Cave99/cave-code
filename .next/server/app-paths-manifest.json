@@ -1,10 +1,14 @@
 {
+  "/(authenticated)/chat/page": "app/(authenticated)/chat/page.js",
+  "/(authenticated)/home/page": "app/(authenticated)/home/page.js",
+  "/(authenticated)/projects/[projectId]/page": "app/(authenticated)/projects/[projectId]/page.js",
+  "/(authenticated)/projects/page": "app/(authenticated)/projects/page.js",
+  "/(unauthenticated)/page": "app/(unauthenticated)/page.js",
   "/_global-error/page": "app/_global-error/page.js",
   "/_not-found/page": "app/_not-found/page.js",
   "/api/chat/route": "app/api/chat/route.js",
   "/api/generate-title/route": "app/api/generate-title/route.js",
-  "/chat/page": "app/chat/page.js",
-  "/page": "app/page.js",
+  "/api/projects/ai-generate/route": "app/api/projects/ai-generate/route.js",
   "/sign-in/[[...sign-in]]/page": "app/sign-in/[[...sign-in]]/page.js",
   "/sign-up/[[...sign-up]]/page": "app/sign-up/[[...sign-up]]/page.js"
 }

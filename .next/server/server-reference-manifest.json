@@ -2,20 +2,38 @@
   "node": {
     "0018e2e841ef29232f1dff9bbeb712ebdc9c201252": {
       "workers": {
+        "app/(authenticated)/chat/page": {
+          "moduleId": 48204,
+          "async": false,
+          "exportedName": "detectKeylessEnvDriftAction",
+          "filename": "node_modules/@clerk/nextjs/dist/esm/app-router/keyless-actions.js"
+        },
+        "app/(authenticated)/home/page": {
+          "moduleId": 59264,
+          "async": false,
+          "exportedName": "detectKeylessEnvDriftAction",
+          "filename": "node_modules/@clerk/nextjs/dist/esm/app-router/keyless-actions.js"
+        },
+        "app/(authenticated)/projects/[projectId]/page": {
+          "moduleId": 7969,
+          "async": false,
+          "exportedName": "detectKeylessEnvDriftAction",
+          "filename": "node_modules/@clerk/nextjs/dist/esm/app-router/keyless-actions.js"
+        },
+        "app/(authenticated)/projects/page": {
+          "moduleId": 79022,
+          "async": false,
+          "exportedName": "detectKeylessEnvDriftAction",
+          "filename": "node_modules/@clerk/nextjs/dist/esm/app-router/keyless-actions.js"
+        },
+        "app/(unauthenticated)/page": {
+          "moduleId": 6429,
+          "async": false,
+          "exportedName": "detectKeylessEnvDriftAction",
+          "filename": "node_modules/@clerk/nextjs/dist/esm/app-router/keyless-actions.js"
+        },
         "app/_not-found/page": {
           "moduleId": 38487,
-          "async": false,
-          "exportedName": "detectKeylessEnvDriftAction",
-          "filename": "node_modules/@clerk/nextjs/dist/esm/app-router/keyless-actions.js"
-        },
-        "app/chat/page": {
-          "moduleId": 47056,
-          "async": false,
-          "exportedName": "detectKeylessEnvDriftAction",
-          "filename": "node_modules/@clerk/nextjs/dist/esm/app-router/keyless-actions.js"
-        },
-        "app/page": {
-          "moduleId": 1470,
           "async": false,
           "exportedName": "detectKeylessEnvDriftAction",
           "filename": "node_modules/@clerk/nextjs/dist/esm/app-router/keyless-actions.js"
@@ -34,9 +52,12 @@
         }
       },
       "layer": {
+        "app/(authenticated)/chat/page": "rsc",
+        "app/(authenticated)/home/page": "rsc",
+        "app/(authenticated)/projects/[projectId]/page": "rsc",
+        "app/(authenticated)/projects/page": "rsc",
+        "app/(unauthenticated)/page": "rsc",
         "app/_not-found/page": "rsc",
-        "app/chat/page": "rsc",
-        "app/page": "rsc",
         "app/sign-in/[[...sign-in]]/page": "rsc",
         "app/sign-up/[[...sign-up]]/page": "rsc"
       },
@@ -45,20 +66,38 @@
     },
     "006adaf743dd1a4ebe7a91e0abe02072d5ae29c5bb": {
       "workers": {
+        "app/(authenticated)/chat/page": {
+          "moduleId": 48204,
+          "async": false,
+          "exportedName": "invalidateCacheAction",
+          "filename": "node_modules/@clerk/nextjs/dist/esm/app-router/server-actions.js"
+        },
+        "app/(authenticated)/home/page": {
+          "moduleId": 59264,
+          "async": false,
+          "exportedName": "invalidateCacheAction",
+          "filename": "node_modules/@clerk/nextjs/dist/esm/app-router/server-actions.js"
+        },
+        "app/(authenticated)/projects/[projectId]/page": {
+          "moduleId": 7969,
+          "async": false,
+          "exportedName": "invalidateCacheAction",
+          "filename": "node_modules/@clerk/nextjs/dist/esm/app-router/server-actions.js"
+        },
+        "app/(authenticated)/projects/page": {
+          "moduleId": 79022,
+          "async": false,
+          "exportedName": "invalidateCacheAction",
+          "filename": "node_modules/@clerk/nextjs/dist/esm/app-router/server-actions.js"
+        },
+        "app/(unauthenticated)/page": {
+          "moduleId": 6429,
+          "async": false,
+          "exportedName": "invalidateCacheAction",
+          "filename": "node_modules/@clerk/nextjs/dist/esm/app-router/server-actions.js"
+        },
         "app/_not-found/page": {
           "moduleId": 38487,
-          "async": false,
-          "exportedName": "invalidateCacheAction",
-          "filename": "node_modules/@clerk/nextjs/dist/esm/app-router/server-actions.js"
-        },
-        "app/chat/page": {
-          "moduleId": 47056,
-          "async": false,
-          "exportedName": "invalidateCacheAction",
-          "filename": "node_modules/@clerk/nextjs/dist/esm/app-router/server-actions.js"
-        },
-        "app/page": {
-          "moduleId": 1470,
           "async": false,
           "exportedName": "invalidateCacheAction",
           "filename": "node_modules/@clerk/nextjs/dist/esm/app-router/server-actions.js"
@@ -77,9 +116,12 @@
         }
       },
       "layer": {
+        "app/(authenticated)/chat/page": "action-browser",
+        "app/(authenticated)/home/page": "action-browser",
+        "app/(authenticated)/projects/[projectId]/page": "action-browser",
+        "app/(authenticated)/projects/page": "action-browser",
+        "app/(unauthenticated)/page": "action-browser",
         "app/_not-found/page": "action-browser",
-        "app/chat/page": "action-browser",
-        "app/page": "action-browser",
         "app/sign-in/[[...sign-in]]/page": "action-browser",
         "app/sign-up/[[...sign-up]]/page": "action-browser"
       },
@@ -88,20 +130,38 @@
     },
     "00d5631c345cf50d6843185a56634fd7029b6b4a9a": {
       "workers": {
+        "app/(authenticated)/chat/page": {
+          "moduleId": 48204,
+          "async": false,
+          "exportedName": "createOrReadKeylessAction",
+          "filename": "node_modules/@clerk/nextjs/dist/esm/app-router/keyless-actions.js"
+        },
+        "app/(authenticated)/home/page": {
+          "moduleId": 59264,
+          "async": false,
+          "exportedName": "createOrReadKeylessAction",
+          "filename": "node_modules/@clerk/nextjs/dist/esm/app-router/keyless-actions.js"
+        },
+        "app/(authenticated)/projects/[projectId]/page": {
+          "moduleId": 7969,
+          "async": false,
+          "exportedName": "createOrReadKeylessAction",
+          "filename": "node_modules/@clerk/nextjs/dist/esm/app-router/keyless-actions.js"
+        },
+        "app/(authenticated)/projects/page": {
+          "moduleId": 79022,
+          "async": false,
+          "exportedName": "createOrReadKeylessAction",
+          "filename": "node_modules/@clerk/nextjs/dist/esm/app-router/keyless-actions.js"
+        },
+        "app/(unauthenticated)/page": {
+          "moduleId": 6429,
+          "async": false,
+          "exportedName": "createOrReadKeylessAction",
+          "filename": "node_modules/@clerk/nextjs/dist/esm/app-router/keyless-actions.js"
+        },
         "app/_not-found/page": {
           "moduleId": 38487,
-          "async": false,
-          "exportedName": "createOrReadKeylessAction",
-          "filename": "node_modules/@clerk/nextjs/dist/esm/app-router/keyless-actions.js"
-        },
-        "app/chat/page": {
-          "moduleId": 47056,
-          "async": false,
-          "exportedName": "createOrReadKeylessAction",
-          "filename": "node_modules/@clerk/nextjs/dist/esm/app-router/keyless-actions.js"
-        },
-        "app/page": {
-          "moduleId": 1470,
           "async": false,
           "exportedName": "createOrReadKeylessAction",
           "filename": "node_modules/@clerk/nextjs/dist/esm/app-router/keyless-actions.js"
@@ -120,9 +180,12 @@
         }
       },
       "layer": {
+        "app/(authenticated)/chat/page": "rsc",
+        "app/(authenticated)/home/page": "rsc",
+        "app/(authenticated)/projects/[projectId]/page": "rsc",
+        "app/(authenticated)/projects/page": "rsc",
+        "app/(unauthenticated)/page": "rsc",
         "app/_not-found/page": "rsc",
-        "app/chat/page": "rsc",
-        "app/page": "rsc",
         "app/sign-in/[[...sign-in]]/page": "rsc",
         "app/sign-up/[[...sign-up]]/page": "rsc"
       },
@@ -131,20 +194,38 @@
     },
     "0013df7d2fb3941ddca85c96d00913b1b625fc38b0": {
       "workers": {
+        "app/(authenticated)/chat/page": {
+          "moduleId": 48204,
+          "async": false,
+          "exportedName": "collectKeylessMetadata",
+          "filename": "node_modules/@clerk/nextjs/dist/esm/server/keyless-custom-headers.js"
+        },
+        "app/(authenticated)/home/page": {
+          "moduleId": 59264,
+          "async": false,
+          "exportedName": "collectKeylessMetadata",
+          "filename": "node_modules/@clerk/nextjs/dist/esm/server/keyless-custom-headers.js"
+        },
+        "app/(authenticated)/projects/[projectId]/page": {
+          "moduleId": 7969,
+          "async": false,
+          "exportedName": "collectKeylessMetadata",
+          "filename": "node_modules/@clerk/nextjs/dist/esm/server/keyless-custom-headers.js"
+        },
+        "app/(authenticated)/projects/page": {
+          "moduleId": 79022,
+          "async": false,
+          "exportedName": "collectKeylessMetadata",
+          "filename": "node_modules/@clerk/nextjs/dist/esm/server/keyless-custom-headers.js"
+        },
+        "app/(unauthenticated)/page": {
+          "moduleId": 6429,
+          "async": false,
+          "exportedName": "collectKeylessMetadata",
+          "filename": "node_modules/@clerk/nextjs/dist/esm/server/keyless-custom-headers.js"
+        },
         "app/_not-found/page": {
           "moduleId": 38487,
-          "async": false,
-          "exportedName": "collectKeylessMetadata",
-          "filename": "node_modules/@clerk/nextjs/dist/esm/server/keyless-custom-headers.js"
-        },
-        "app/chat/page": {
-          "moduleId": 47056,
-          "async": false,
-          "exportedName": "collectKeylessMetadata",
-          "filename": "node_modules/@clerk/nextjs/dist/esm/server/keyless-custom-headers.js"
-        },
-        "app/page": {
-          "moduleId": 1470,
           "async": false,
           "exportedName": "collectKeylessMetadata",
           "filename": "node_modules/@clerk/nextjs/dist/esm/server/keyless-custom-headers.js"
@@ -163,9 +244,12 @@
         }
       },
       "layer": {
+        "app/(authenticated)/chat/page": "rsc",
+        "app/(authenticated)/home/page": "rsc",
+        "app/(authenticated)/projects/[projectId]/page": "rsc",
+        "app/(authenticated)/projects/page": "rsc",
+        "app/(unauthenticated)/page": "rsc",
         "app/_not-found/page": "rsc",
-        "app/chat/page": "rsc",
-        "app/page": "rsc",
         "app/sign-in/[[...sign-in]]/page": "rsc",
         "app/sign-up/[[...sign-up]]/page": "rsc"
       },
@@ -174,20 +258,38 @@
     },
     "409d689cd5c93b109ae91fac4ca3dc2c3ba2e67e62": {
       "workers": {
+        "app/(authenticated)/chat/page": {
+          "moduleId": 48204,
+          "async": false,
+          "exportedName": "formatMetadataHeaders",
+          "filename": "node_modules/@clerk/nextjs/dist/esm/server/keyless-custom-headers.js"
+        },
+        "app/(authenticated)/home/page": {
+          "moduleId": 59264,
+          "async": false,
+          "exportedName": "formatMetadataHeaders",
+          "filename": "node_modules/@clerk/nextjs/dist/esm/server/keyless-custom-headers.js"
+        },
+        "app/(authenticated)/projects/[projectId]/page": {
+          "moduleId": 7969,
+          "async": false,
+          "exportedName": "formatMetadataHeaders",
+          "filename": "node_modules/@clerk/nextjs/dist/esm/server/keyless-custom-headers.js"
+        },
+        "app/(authenticated)/projects/page": {
+          "moduleId": 79022,
+          "async": false,
+          "exportedName": "formatMetadataHeaders",
+          "filename": "node_modules/@clerk/nextjs/dist/esm/server/keyless-custom-headers.js"
+        },
+        "app/(unauthenticated)/page": {
+          "moduleId": 6429,
+          "async": false,
+          "exportedName": "formatMetadataHeaders",
+          "filename": "node_modules/@clerk/nextjs/dist/esm/server/keyless-custom-headers.js"
+        },
         "app/_not-found/page": {
           "moduleId": 38487,
-          "async": false,
-          "exportedName": "formatMetadataHeaders",
-          "filename": "node_modules/@clerk/nextjs/dist/esm/server/keyless-custom-headers.js"
-        },
-        "app/chat/page": {
-          "moduleId": 47056,
-          "async": false,
-          "exportedName": "formatMetadataHeaders",
-          "filename": "node_modules/@clerk/nextjs/dist/esm/server/keyless-custom-headers.js"
-        },
-        "app/page": {
-          "moduleId": 1470,
           "async": false,
           "exportedName": "formatMetadataHeaders",
           "filename": "node_modules/@clerk/nextjs/dist/esm/server/keyless-custom-headers.js"
@@ -206,9 +308,12 @@
         }
       },
       "layer": {
+        "app/(authenticated)/chat/page": "rsc",
+        "app/(authenticated)/home/page": "rsc",
+        "app/(authenticated)/projects/[projectId]/page": "rsc",
+        "app/(authenticated)/projects/page": "rsc",
+        "app/(unauthenticated)/page": "rsc",
         "app/_not-found/page": "rsc",
-        "app/chat/page": "rsc",
-        "app/page": "rsc",
         "app/sign-in/[[...sign-in]]/page": "rsc",
         "app/sign-up/[[...sign-up]]/page": "rsc"
       },
@@ -217,20 +322,38 @@
     },
     "009c4b4c8afe7b59e47e70a7b80d5095f6fa2da615": {
       "workers": {
+        "app/(authenticated)/chat/page": {
+          "moduleId": 48204,
+          "async": false,
+          "exportedName": "deleteKeylessAction",
+          "filename": "node_modules/@clerk/nextjs/dist/esm/app-router/keyless-actions.js"
+        },
+        "app/(authenticated)/home/page": {
+          "moduleId": 59264,
+          "async": false,
+          "exportedName": "deleteKeylessAction",
+          "filename": "node_modules/@clerk/nextjs/dist/esm/app-router/keyless-actions.js"
+        },
+        "app/(authenticated)/projects/[projectId]/page": {
+          "moduleId": 7969,
+          "async": false,
+          "exportedName": "deleteKeylessAction",
+          "filename": "node_modules/@clerk/nextjs/dist/esm/app-router/keyless-actions.js"
+        },
+        "app/(authenticated)/projects/page": {
+          "moduleId": 79022,
+          "async": false,
+          "exportedName": "deleteKeylessAction",
+          "filename": "node_modules/@clerk/nextjs/dist/esm/app-router/keyless-actions.js"
+        },
+        "app/(unauthenticated)/page": {
+          "moduleId": 6429,
+          "async": false,
+          "exportedName": "deleteKeylessAction",
+          "filename": "node_modules/@clerk/nextjs/dist/esm/app-router/keyless-actions.js"
+        },
         "app/_not-found/page": {
           "moduleId": 38487,
-          "async": false,
-          "exportedName": "deleteKeylessAction",
-          "filename": "node_modules/@clerk/nextjs/dist/esm/app-router/keyless-actions.js"
-        },
-        "app/chat/page": {
-          "moduleId": 47056,
-          "async": false,
-          "exportedName": "deleteKeylessAction",
-          "filename": "node_modules/@clerk/nextjs/dist/esm/app-router/keyless-actions.js"
-        },
-        "app/page": {
-          "moduleId": 1470,
           "async": false,
           "exportedName": "deleteKeylessAction",
           "filename": "node_modules/@clerk/nextjs/dist/esm/app-router/keyless-actions.js"
@@ -249,9 +372,12 @@
         }
       },
       "layer": {
+        "app/(authenticated)/chat/page": "action-browser",
+        "app/(authenticated)/home/page": "action-browser",
+        "app/(authenticated)/projects/[projectId]/page": "action-browser",
+        "app/(authenticated)/projects/page": "action-browser",
+        "app/(unauthenticated)/page": "action-browser",
         "app/_not-found/page": "action-browser",
-        "app/chat/page": "action-browser",
-        "app/page": "action-browser",
         "app/sign-in/[[...sign-in]]/page": "action-browser",
         "app/sign-up/[[...sign-up]]/page": "action-browser"
       },
@@ -260,20 +386,38 @@
     },
     "4034293d52ce82d0bbff88322af6e0f0dd0e59fb7a": {
       "workers": {
+        "app/(authenticated)/chat/page": {
+          "moduleId": 48204,
+          "async": false,
+          "exportedName": "syncKeylessConfigAction",
+          "filename": "node_modules/@clerk/nextjs/dist/esm/app-router/keyless-actions.js"
+        },
+        "app/(authenticated)/home/page": {
+          "moduleId": 59264,
+          "async": false,
+          "exportedName": "syncKeylessConfigAction",
+          "filename": "node_modules/@clerk/nextjs/dist/esm/app-router/keyless-actions.js"
+        },
+        "app/(authenticated)/projects/[projectId]/page": {
+          "moduleId": 7969,
+          "async": false,
+          "exportedName": "syncKeylessConfigAction",
+          "filename": "node_modules/@clerk/nextjs/dist/esm/app-router/keyless-actions.js"
+        },
+        "app/(authenticated)/projects/page": {
+          "moduleId": 79022,
+          "async": false,
+          "exportedName": "syncKeylessConfigAction",
+          "filename": "node_modules/@clerk/nextjs/dist/esm/app-router/keyless-actions.js"
+        },
+        "app/(unauthenticated)/page": {
+          "moduleId": 6429,
+          "async": false,
+          "exportedName": "syncKeylessConfigAction",
+          "filename": "node_modules/@clerk/nextjs/dist/esm/app-router/keyless-actions.js"
+        },
         "app/_not-found/page": {
           "moduleId": 38487,
-          "async": false,
-          "exportedName": "syncKeylessConfigAction",
-          "filename": "node_modules/@clerk/nextjs/dist/esm/app-router/keyless-actions.js"
-        },
-        "app/chat/page": {
-          "moduleId": 47056,
-          "async": false,
-          "exportedName": "syncKeylessConfigAction",
-          "filename": "node_modules/@clerk/nextjs/dist/esm/app-router/keyless-actions.js"
-        },
-        "app/page": {
-          "moduleId": 1470,
           "async": false,
           "exportedName": "syncKeylessConfigAction",
           "filename": "node_modules/@clerk/nextjs/dist/esm/app-router/keyless-actions.js"
@@ -292,9 +436,12 @@
         }
       },
       "layer": {
+        "app/(authenticated)/chat/page": "action-browser",
+        "app/(authenticated)/home/page": "action-browser",
+        "app/(authenticated)/projects/[projectId]/page": "action-browser",
+        "app/(authenticated)/projects/page": "action-browser",
+        "app/(unauthenticated)/page": "action-browser",
         "app/_not-found/page": "action-browser",
-        "app/chat/page": "action-browser",
-        "app/page": "action-browser",
         "app/sign-in/[[...sign-in]]/page": "action-browser",
         "app/sign-up/[[...sign-up]]/page": "action-browser"
       },

@@ -1,5 +1,5 @@
 import { ClerkProvider } from '@clerk/nextjs';
-import ConvexClientProvider from '@/components/ConvexClientProvider';
+import ConvexClientProvider from '@/shared/auth/ConvexClientProvider';
 import './globals.css';
 import React from 'react';
 

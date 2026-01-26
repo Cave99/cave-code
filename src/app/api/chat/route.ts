@@ -1,8 +1,8 @@
 import { NextRequest } from 'next/server';
-import { createChatStream, createChatStreamWithToolResults } from '@/lib/ai/client';
-import { createStreamingResponse } from '@/lib/ai/utils';
-import { AIRequest, Message, ToolCall } from '@/lib/ai/types';
-import { getMCPClient, convertToolsToOpenRouter } from '@/lib/ai/mcp-client';
+import { createChatStream, createChatStreamWithToolResults } from '@/shared/lib/ai/client';
+import { createStreamingResponse } from '@/shared/lib/ai/utils';
+import { AIRequest, Message, ToolCall } from '@/shared/lib/ai/types';
+import { getMCPClient, convertToolsToOpenRouter } from '@/shared/lib/ai/mcp-client';
 
 export async function POST(req: NextRequest) {
     try {

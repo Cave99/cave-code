@@ -1,365 +1,239 @@
-[00:00:00.489] Server  WARN    ⚠ The "middleware" file convention is deprecated. Please use "proxy" instead. Learn more: https://nextjs.org/docs/messages/middleware-to-proxy
-[00:00:00.553] Server  LOG     ✓ Ready in 405ms
-[00:00:06.024] Browser INFO    %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
-[00:00:06.718] Browser WARN    Clerk: Clerk has been loaded with development keys. Development instances have strict usage limits and should not be used when deploying your application to production. Learn more: https://clerk.com/docs/deployments/overview
-[00:00:06.718] Browser WARN    Clerk: The prop "afterSignInUrl" is deprecated and should be replaced with the new "fallbackRedirectUrl" or "forceRedirectUrl" props instead. Learn more: https://clerk.com/docs/guides/custom-redirects#redirect-url-props
-[00:05:12.686] Server  LOG     ✓ Compiled in 27ms
-[00:05:50.319] Server  LOG     ✓ Compiled in 111ms
-[00:06:11.551] Server  LOG     ✓ Compiled in 23ms
-[00:09:41.962] Server  LOG     ✓ Compiled in 18ms
-[00:09:42.961] Browser ERROR   uncaughtError: ReferenceError: createPortal is not defined
-[00:09:43.709] Server  WARN    ⚠ Fast Refresh had to perform a full reload due to a runtime error.
-[00:09:43.735] Server  LOG     ✓ Compiled in 29ms
-[00:09:44.147] Browser INFO    %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
-[00:09:45.018] Browser WARN    Clerk: Clerk has been loaded with development keys. Development instances have strict usage limits and should not be used when deploying your application to production. Learn more: https://clerk.com/docs/deployments/overview
-[00:09:45.018] Browser WARN    Clerk: The prop "afterSignInUrl" is deprecated and should be replaced with the new "fallbackRedirectUrl" or "forceRedirectUrl" props instead. Learn more: https://clerk.com/docs/guides/custom-redirects#redirect-url-props
-[00:10:09.581] Server  LOG     ✓ Compiled in 17ms
-[00:10:10.611] Browser ERROR   ./src/components/projects/AICommandInput.tsx:278:9
+[00:00:00.588] Server  WARN    ⚠ The "middleware" file convention is deprecated. Please use "proxy" instead. Learn more: https://nextjs.org/docs/messages/middleware-to-proxy
+[00:00:00.647] Server  LOG     ✓ Ready in 485ms
+[00:00:25.276] Browser INFO    %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
+[00:00:25.276] Browser WARN    Clerk: Clerk has been loaded with development keys. Development instances have strict usage limits and should not be used when deploying your application to production. Learn more: https://clerk.com/docs/deployments/overview
+[00:00:25.276] Browser WARN    Clerk: The prop "afterSignInUrl" is deprecated and should be replaced with the new "fallbackRedirectUrl" or "forceRedirectUrl" props instead. Learn more: https://clerk.com/docs/guides/custom-redirects#redirect-url-props
+[00:00:31.896] Browser INFO    %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
+[00:00:32.099] Browser WARN    Clerk: Clerk has been loaded with development keys. Development instances have strict usage limits and should not be used when deploying your application to production. Learn more: https://clerk.com/docs/deployments/overview
+[00:00:32.099] Browser WARN    Clerk: The prop "afterSignInUrl" is deprecated and should be replaced with the new "fallbackRedirectUrl" or "forceRedirectUrl" props instead. Learn more: https://clerk.com/docs/guides/custom-redirects#redirect-url-props
+[00:00:38.971] Browser INFO    %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
+[00:00:38.972] Browser WARN    Clerk: Clerk has been loaded with development keys. Development instances have strict usage limits and should not be used when deploying your application to production. Learn more: https://clerk.com/docs/deployments/overview
+[00:00:38.972] Browser WARN    Clerk: The prop "afterSignInUrl" is deprecated and should be replaced with the new "fallbackRedirectUrl" or "forceRedirectUrl" props instead. Learn more: https://clerk.com/docs/guides/custom-redirects#redirect-url-props
+[00:00:53.499] Browser INFO    %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
+[00:00:53.604] Browser WARN    Clerk: Clerk has been loaded with development keys. Development instances have strict usage limits and should not be used when deploying your application to production. Learn more: https://clerk.com/docs/deployments/overview
+[00:00:53.604] Browser WARN    Clerk: The prop "afterSignInUrl" is deprecated and should be replaced with the new "fallbackRedirectUrl" or "forceRedirectUrl" props instead. Learn more: https://clerk.com/docs/guides/custom-redirects#redirect-url-props
+[00:07:21.528] Browser LOG     Attempting reconnect in 1481ms
+[00:07:22.319] Browser INFO    %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
+[00:07:22.319] Browser WARN    Clerk: Clerk has been loaded with development keys. Development instances have strict usage limits and should not be used when deploying your application to production. Learn more: https://clerk.com/docs/deployments/overview
+[00:07:22.319] Browser WARN    Clerk: The prop "afterSignInUrl" is deprecated and should be replaced with the new "fallbackRedirectUrl" or "forceRedirectUrl" props instead. Learn more: https://clerk.com/docs/guides/custom-redirects#redirect-url-props
+[00:14:33.502] Browser LOG     Attempting reconnect in 985ms
+[00:14:33.823] Browser INFO    %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
+[00:14:34.025] Browser WARN    Clerk: Clerk has been loaded with development keys. Development instances have strict usage limits and should not be used when deploying your application to production. Learn more: https://clerk.com/docs/deployments/overview
+[00:14:34.025] Browser WARN    Clerk: The prop "afterSignInUrl" is deprecated and should be replaced with the new "fallbackRedirectUrl" or "forceRedirectUrl" props instead. Learn more: https://clerk.com/docs/guides/custom-redirects#redirect-url-props
+[00:14:58.704] Browser INFO    %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
+[00:14:58.704] Browser WARN    Clerk: Clerk has been loaded with development keys. Development instances have strict usage limits and should not be used when deploying your application to production. Learn more: https://clerk.com/docs/deployments/overview
+[00:14:58.704] Browser WARN    Clerk: The prop "afterSignInUrl" is deprecated and should be replaced with the new "fallbackRedirectUrl" or "forceRedirectUrl" props instead. Learn more: https://clerk.com/docs/guides/custom-redirects#redirect-url-props
+[00:15:42.605] Server  LOG     ✓ Compiled in 64ms
+[00:20:08.065] Server  LOG     ✓ Compiled in 55ms
+[00:24:32.620] Server  LOG     ✓ Compiled in 23ms
+[00:24:34.749] Server  LOG     ✓ Compiled in 209ms
+[00:24:47.691] Server  LOG     ✓ Compiled in 137ms
+[00:24:49.419] Server  LOG     ✓ Compiled in 43ms
+[00:24:50.692] Server  LOG     ✓ Compiled in 40ms
+[00:27:28.221] Browser LOG     Attempting reconnect in 1307ms
+[00:27:29.136] Browser INFO    %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
+[00:27:29.136] Browser WARN    Clerk: Clerk has been loaded with development keys. Development instances have strict usage limits and should not be used when deploying your application to production. Learn more: https://clerk.com/docs/deployments/overview
+[00:27:29.136] Browser WARN    Clerk: The prop "afterSignInUrl" is deprecated and should be replaced with the new "fallbackRedirectUrl" or "forceRedirectUrl" props instead. Learn more: https://clerk.com/docs/guides/custom-redirects#redirect-url-props
+[00:27:49.186] Server  LOG     ✓ Compiled in 22ms
+[00:35:11.801] Server  LOG     ✓ Compiled in 175ms
+[00:35:14.567] Browser ERROR   ./src/app/(authenticated)/projects/page.tsx:173:6
 Parsing ecmascript source code failed
-  276 |             </AnimatePresence>
-  277 |         </AnimatePresence>
-> 278 |         </div >
-      |         ^
-  279 |     );
-  280 | }
-  281 |
+  171 |             </div>
+  172 |         );
+> 173 |     }
+      |      ^
+  174 |
+
+Expected '}', got '<eof>'
+
+Import traces:
+  Client Component Browser:
+    ./src/app/(authenticated)/projects/page.tsx [Client Component Browser]
+    ./src/app/(authenticated)/projects/page.tsx [Server Component]
+
+  Client Component SSR:
+    ./src/app/(authenticated)/projects/page.tsx [Client Component SSR]
+    ./src/app/(authenticated)/projects/page.tsx [Server Component]
+[00:36:20.379] Server  LOG     ✓ Compiled in 21ms
+[00:36:46.814] Browser INFO    %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
+[00:36:47.021] Browser WARN    Clerk: Clerk has been loaded with development keys. Development instances have strict usage limits and should not be used when deploying your application to production. Learn more: https://clerk.com/docs/deployments/overview
+[00:36:47.021] Browser WARN    Clerk: The prop "afterSignInUrl" is deprecated and should be replaced with the new "fallbackRedirectUrl" or "forceRedirectUrl" props instead. Learn more: https://clerk.com/docs/guides/custom-redirects#redirect-url-props
+[00:37:02.591] Browser INFO    %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
+[00:37:02.810] Browser WARN    Clerk: Clerk has been loaded with development keys. Development instances have strict usage limits and should not be used when deploying your application to production. Learn more: https://clerk.com/docs/deployments/overview
+[00:37:02.810] Browser WARN    Clerk: The prop "afterSignInUrl" is deprecated and should be replaced with the new "fallbackRedirectUrl" or "forceRedirectUrl" props instead. Learn more: https://clerk.com/docs/guides/custom-redirects#redirect-url-props
+[00:37:09.037] Browser INFO    %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
+[00:37:09.155] Browser WARN    Clerk: Clerk has been loaded with development keys. Development instances have strict usage limits and should not be used when deploying your application to production. Learn more: https://clerk.com/docs/deployments/overview
+[00:37:09.155] Browser WARN    Clerk: The prop "afterSignInUrl" is deprecated and should be replaced with the new "fallbackRedirectUrl" or "forceRedirectUrl" props instead. Learn more: https://clerk.com/docs/guides/custom-redirects#redirect-url-props
+[00:37:29.460] Browser INFO    %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
+[00:37:29.460] Browser WARN    Clerk: Clerk has been loaded with development keys. Development instances have strict usage limits and should not be used when deploying your application to production. Learn more: https://clerk.com/docs/deployments/overview
+[00:37:29.460] Browser WARN    Clerk: The prop "afterSignInUrl" is deprecated and should be replaced with the new "fallbackRedirectUrl" or "forceRedirectUrl" props instead. Learn more: https://clerk.com/docs/guides/custom-redirects#redirect-url-props
+[00:49:24.925] Server  LOG     ✓ Compiled in 187ms
+[00:49:27.281] Server  LOG     ✓ Compiled in 29ms
+[00:49:29.302] Server  LOG     ✓ Compiled in 29ms
+[00:49:52.123] Server  LOG     ✓ Compiled in 22ms
+[00:49:56.370] Server  LOG     ✓ Compiled in 19ms
+[00:49:58.294] Server  LOG     ✓ Compiled in 21ms
+[00:50:14.572] Server  LOG     ✓ Compiled in 40ms
+[00:50:15.596] Browser ERROR   ./src/app/(authenticated)/projects/[projectId]/page.tsx:41:9
+Ecmascript file had an error
+  39 |         updateTaskStatus,
+  40 |         updateTaskPriority,
+> 41 |         handleDragEnd,
+     |         ^^^^^^^^^^^^^
+  42 |         moveTask,
+  43 |         updateTaskStatus,
+  44 |         updateTaskPriority,
+
+the name `handleDragEnd` is defined multiple times
+
+Import traces:
+  Client Component Browser:
+    ./src/app/(authenticated)/projects/[projectId]/page.tsx [Client Component Browser]
+    ./src/app/(authenticated)/projects/[projectId]/page.tsx [Server Component]
+
+  Client Component SSR:
+    ./src/app/(authenticated)/projects/[projectId]/page.tsx [Client Component SSR]
+    ./src/app/(authenticated)/projects/[projectId]/page.tsx [Server Component]
+[00:50:15.596] Browser ERROR   ./src/app/(authenticated)/projects/[projectId]/page.tsx:42:9
+Ecmascript file had an error
+  40 |         updateTaskPriority,
+  41 |         handleDragEnd,
+> 42 |         moveTask,
+     |         ^^^^^^^^
+  43 |         updateTaskStatus,
+  44 |         updateTaskPriority,
+  45 |         removeTask,
+
+the name `moveTask` is defined multiple times
+
+Import traces:
+  Client Component Browser:
+    ./src/app/(authenticated)/projects/[projectId]/page.tsx [Client Component Browser]
+    ./src/app/(authenticated)/projects/[projectId]/page.tsx [Server Component]
+
+  Client Component SSR:
+    ./src/app/(authenticated)/projects/[projectId]/page.tsx [Client Component SSR]
+    ./src/app/(authenticated)/projects/[projectId]/page.tsx [Server Component]
+[00:50:15.596] Browser ERROR   ./src/app/(authenticated)/projects/[projectId]/page.tsx:44:9
+Ecmascript file had an error
+  42 |         moveTask,
+  43 |         updateTaskStatus,
+> 44 |         updateTaskPriority,
+     |         ^^^^^^^^^^^^^^^^^^
+  45 |         removeTask,
+  46 |     } = useKanban(projectId as Id<"projects">);
+  47 |
+
+the name `updateTaskPriority` is defined multiple times
+
+Import traces:
+  Client Component Browser:
+    ./src/app/(authenticated)/projects/[projectId]/page.tsx [Client Component Browser]
+    ./src/app/(authenticated)/projects/[projectId]/page.tsx [Server Component]
+
+  Client Component SSR:
+    ./src/app/(authenticated)/projects/[projectId]/page.tsx [Client Component SSR]
+    ./src/app/(authenticated)/projects/[projectId]/page.tsx [Server Component]
+[00:50:15.596] Browser ERROR   ./src/app/(authenticated)/projects/[projectId]/page.tsx:43:9
+Ecmascript file had an error
+  41 |         handleDragEnd,
+  42 |         moveTask,
+> 43 |         updateTaskStatus,
+     |         ^^^^^^^^^^^^^^^^
+  44 |         updateTaskPriority,
+  45 |         removeTask,
+  46 |     } = useKanban(projectId as Id<"projects">);
+
+the name `updateTaskStatus` is defined multiple times
+
+Import traces:
+  Client Component Browser:
+    ./src/app/(authenticated)/projects/[projectId]/page.tsx [Client Component Browser]
+    ./src/app/(authenticated)/projects/[projectId]/page.tsx [Server Component]
+
+  Client Component SSR:
+    ./src/app/(authenticated)/projects/[projectId]/page.tsx [Client Component SSR]
+    ./src/app/(authenticated)/projects/[projectId]/page.tsx [Server Component]
+[00:50:31.791] Server  LOG     ✓ Compiled in 45ms
+[00:52:40.507] Server  LOG     ✓ Compiled in 27ms
+[00:53:19.663] Server  LOG     ✓ Compiled in 44ms
+[00:53:21.622] Server  LOG     ✓ Compiled in 18ms
+[00:53:45.186] Browser INFO    %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
+[00:53:45.718] Browser WARN    Clerk: Clerk has been loaded with development keys. Development instances have strict usage limits and should not be used when deploying your application to production. Learn more: https://clerk.com/docs/deployments/overview
+[00:53:45.718] Browser WARN    Clerk: The prop "afterSignInUrl" is deprecated and should be replaced with the new "fallbackRedirectUrl" or "forceRedirectUrl" props instead. Learn more: https://clerk.com/docs/guides/custom-redirects#redirect-url-props
+[01:01:47.349] Browser LOG     WebSocket closed with code 1006
+[01:01:47.349] Browser LOG     Attempting reconnect in 1432ms
+[01:01:50.731] Browser LOG     WebSocket reconnected at t=1063.7s after disconnect due to closed with code 1006
+[01:02:16.961] Browser INFO    %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
+[01:02:17.062] Browser WARN    Clerk: Clerk has been loaded with development keys. Development instances have strict usage limits and should not be used when deploying your application to production. Learn more: https://clerk.com/docs/deployments/overview
+[01:02:17.062] Browser WARN    Clerk: The prop "afterSignInUrl" is deprecated and should be replaced with the new "fallbackRedirectUrl" or "forceRedirectUrl" props instead. Learn more: https://clerk.com/docs/guides/custom-redirects#redirect-url-props
+[01:03:18.796] Server  LOG     ✓ Compiled in 35ms
+[01:03:25.228] Server  LOG     ✓ Compiled in 20ms
+[01:04:22.778] Server  LOG     ✓ Compiled in 39ms
+[01:05:30.783] Server  LOG     ✓ Compiled in 40ms
+[01:05:31.807] Browser ERROR   ./src/features/projects/components/TaskCard.tsx:120:25
+Parsing ecmascript source code failed
+  118 |                 <div className="flex items-start justify-between gap-2 mt-1 transition-[padding] duration-200 group-hover:pr-12">
+  119 |                     <div className="flex items-center gap-3"
+> 120 |                         <button
+      |                         ^
+  121 |                             onClick={(e) => {
+  122 |                                 e.stopPropagation();
+  123 |                                 if (onStatusChange) {
 
 Expression expected
 
 Import traces:
   Client Component Browser:
-    ./src/components/projects/AICommandInput.tsx [Client Component Browser]
-    ./src/app/projects/[projectId]/page.tsx [Client Component Browser]
-    ./src/app/projects/[projectId]/page.tsx [Server Component]
+    ./src/features/projects/components/TaskCard.tsx [Client Component Browser]
+    ./src/app/(authenticated)/projects/[projectId]/page.tsx [Client Component Browser]
+    ./src/app/(authenticated)/projects/[projectId]/page.tsx [Server Component]
 
   Client Component SSR:
-    ./src/components/projects/AICommandInput.tsx [Client Component SSR]
-    ./src/app/projects/[projectId]/page.tsx [Client Component SSR]
-    ./src/app/projects/[projectId]/page.tsx [Server Component]
-[00:10:10.611] Browser ERROR   ./src/components/projects/AICommandInput.tsx:278:10
+    ./src/features/projects/components/TaskCard.tsx [Client Component SSR]
+    ./src/app/(authenticated)/projects/[projectId]/page.tsx [Client Component SSR]
+    ./src/app/(authenticated)/projects/[projectId]/page.tsx [Server Component]
+[01:05:35.738] Server  LOG     ✓ Compiled in 54ms
+[01:08:11.401] Server  LOG     ✓ Compiled in 79ms
+[01:08:12.399] Browser ERROR   uncaughtError: ReferenceError: isCompleting is not defined
+[01:08:12.759] Server  WARN    ⚠ Fast Refresh had to perform a full reload due to a runtime error.
+[01:08:12.781] Server  LOG     ✓ Compiled in 29ms
+[01:08:14.256] Browser INFO    %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
+[01:08:14.997] Browser WARN    Clerk: Clerk has been loaded with development keys. Development instances have strict usage limits and should not be used when deploying your application to production. Learn more: https://clerk.com/docs/deployments/overview
+[01:08:14.997] Browser WARN    Clerk: The prop "afterSignInUrl" is deprecated and should be replaced with the new "fallbackRedirectUrl" or "forceRedirectUrl" props instead. Learn more: https://clerk.com/docs/guides/custom-redirects#redirect-url-props
+[01:10:58.907] Server  LOG     ✓ Compiled in 19ms
+[01:12:59.553] Server  LOG     ✓ Compiled in 21ms
+[01:17:49.579] Server  LOG     ✓ Compiled in 59ms
+[01:17:50.610] Browser ERROR   ./src/features/projects/components/TaskCard.tsx:293:11
 Parsing ecmascript source code failed
-  276 |             </AnimatePresence>
-  277 |         </AnimatePresence>
-> 278 |         </div >
-      |          ^^^^^^
-  279 |     );
-  280 | }
-  281 |
+  291 |                 )}
+  292 |             </div>
+> 293 |         </div >
+      |           ^^^
+  294 |     );
+  295 | }
+  296 |
 
-Unterminated regexp literal
-
-Import traces:
-  Client Component Browser:
-    ./src/components/projects/AICommandInput.tsx [Client Component Browser]
-    ./src/app/projects/[projectId]/page.tsx [Client Component Browser]
-    ./src/app/projects/[projectId]/page.tsx [Server Component]
-
-  Client Component SSR:
-    ./src/components/projects/AICommandInput.tsx [Client Component SSR]
-    ./src/app/projects/[projectId]/page.tsx [Client Component SSR]
-    ./src/app/projects/[projectId]/page.tsx [Server Component]
-[00:12:02.681] Browser INFO    %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
-[00:12:02.681] Browser WARN    Clerk: Clerk has been loaded with development keys. Development instances have strict usage limits and should not be used when deploying your application to production. Learn more: https://clerk.com/docs/deployments/overview
-[00:12:02.681] Browser WARN    Clerk: The prop "afterSignInUrl" is deprecated and should be replaced with the new "fallbackRedirectUrl" or "forceRedirectUrl" props instead. Learn more: https://clerk.com/docs/guides/custom-redirects#redirect-url-props
-[00:12:40.545] Browser INFO    %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
-[00:12:40.750] Browser WARN    Clerk: Clerk has been loaded with development keys. Development instances have strict usage limits and should not be used when deploying your application to production. Learn more: https://clerk.com/docs/deployments/overview
-[00:12:40.750] Browser WARN    Clerk: The prop "afterSignInUrl" is deprecated and should be replaced with the new "fallbackRedirectUrl" or "forceRedirectUrl" props instead. Learn more: https://clerk.com/docs/guides/custom-redirects#redirect-url-props
-[00:13:46.508] Server  LOG     ✓ Compiled in 22ms
-[00:13:47.555] Browser ERROR   ./src/components/projects/AICommandInput.tsx:26:42
-Ecmascript file had an error
-  24 |     const [error, setError] = useState<string | null>(null);
-  25 |     const { isGenerating, generateTasks, analyzeRequirements } = useAIAssistant();
-> 26 |     const { isGenerating, generateTasks, analyzeRequirements } = useAIAssistant();
-     |                                          ^^^^^^^^^^^^^^^^^^^
-  27 |     const textareaRef = useRef<HTMLTextAreaElement>(null);
-  28 |     const [mounted, setMounted] = useState(false);
-  29 |
-
-the name `analyzeRequirements` is defined multiple times
+Expected corresponding JSX closing tag for <motion.div>
 
 Import traces:
   Client Component Browser:
-    ./src/components/projects/AICommandInput.tsx [Client Component Browser]
-    ./src/app/projects/[projectId]/page.tsx [Client Component Browser]
-    ./src/app/projects/[projectId]/page.tsx [Server Component]
+    ./src/features/projects/components/TaskCard.tsx [Client Component Browser]
+    ./src/app/(authenticated)/projects/[projectId]/page.tsx [Client Component Browser]
+    ./src/app/(authenticated)/projects/[projectId]/page.tsx [Server Component]
 
   Client Component SSR:
-    ./src/components/projects/AICommandInput.tsx [Client Component SSR]
-    ./src/app/projects/[projectId]/page.tsx [Client Component SSR]
-    ./src/app/projects/[projectId]/page.tsx [Server Component]
-[00:13:47.555] Browser ERROR   ./src/components/projects/AICommandInput.tsx:26:27
-Ecmascript file had an error
-  24 |     const [error, setError] = useState<string | null>(null);
-  25 |     const { isGenerating, generateTasks, analyzeRequirements } = useAIAssistant();
-> 26 |     const { isGenerating, generateTasks, analyzeRequirements } = useAIAssistant();
-     |                           ^^^^^^^^^^^^^
-  27 |     const textareaRef = useRef<HTMLTextAreaElement>(null);
-  28 |     const [mounted, setMounted] = useState(false);
-  29 |
-
-the name `generateTasks` is defined multiple times
-
-Import traces:
-  Client Component Browser:
-    ./src/components/projects/AICommandInput.tsx [Client Component Browser]
-    ./src/app/projects/[projectId]/page.tsx [Client Component Browser]
-    ./src/app/projects/[projectId]/page.tsx [Server Component]
-
-  Client Component SSR:
-    ./src/components/projects/AICommandInput.tsx [Client Component SSR]
-    ./src/app/projects/[projectId]/page.tsx [Client Component SSR]
-    ./src/app/projects/[projectId]/page.tsx [Server Component]
-[00:13:47.555] Browser ERROR   ./src/components/projects/AICommandInput.tsx:26:13
-Ecmascript file had an error
-  24 |     const [error, setError] = useState<string | null>(null);
-  25 |     const { isGenerating, generateTasks, analyzeRequirements } = useAIAssistant();
-> 26 |     const { isGenerating, generateTasks, analyzeRequirements } = useAIAssistant();
-     |             ^^^^^^^^^^^^
-  27 |     const textareaRef = useRef<HTMLTextAreaElement>(null);
-  28 |     const [mounted, setMounted] = useState(false);
-  29 |
-
-the name `isGenerating` is defined multiple times
-
-Import traces:
-  Client Component Browser:
-    ./src/components/projects/AICommandInput.tsx [Client Component Browser]
-    ./src/app/projects/[projectId]/page.tsx [Client Component Browser]
-    ./src/app/projects/[projectId]/page.tsx [Server Component]
-
-  Client Component SSR:
-    ./src/components/projects/AICommandInput.tsx [Client Component SSR]
-    ./src/app/projects/[projectId]/page.tsx [Client Component SSR]
-    ./src/app/projects/[projectId]/page.tsx [Server Component]
-[00:13:47.703] Server  LOG     ✓ Compiled in 23ms
-[00:13:48.650] Browser ERROR   ./src/components/projects/AICommandInput.tsx:26:42
-Ecmascript file had an error
-  24 |     const [error, setError] = useState<string | null>(null);
-  25 |     const { isGenerating, generateTasks, analyzeRequirements } = useAIAssistant();
-> 26 |     const { isGenerating, generateTasks, analyzeRequirements } = useAIAssistant();
-     |                                          ^^^^^^^^^^^^^^^^^^^
-  27 |     const textareaRef = useRef<HTMLTextAreaElement>(null);
-  28 |     const [mounted, setMounted] = useState(false);
-  29 |
-
-the name `analyzeRequirements` is defined multiple times
-
-Import traces:
-  Client Component Browser:
-    ./src/components/projects/AICommandInput.tsx [Client Component Browser]
-    ./src/app/projects/[projectId]/page.tsx [Client Component Browser]
-    ./src/app/projects/[projectId]/page.tsx [Server Component]
-
-  Client Component SSR:
-    ./src/components/projects/AICommandInput.tsx [Client Component SSR]
-    ./src/app/projects/[projectId]/page.tsx [Client Component SSR]
-    ./src/app/projects/[projectId]/page.tsx [Server Component]
-[00:13:48.650] Browser ERROR   ./src/components/projects/AICommandInput.tsx:26:27
-Ecmascript file had an error
-  24 |     const [error, setError] = useState<string | null>(null);
-  25 |     const { isGenerating, generateTasks, analyzeRequirements } = useAIAssistant();
-> 26 |     const { isGenerating, generateTasks, analyzeRequirements } = useAIAssistant();
-     |                           ^^^^^^^^^^^^^
-  27 |     const textareaRef = useRef<HTMLTextAreaElement>(null);
-  28 |     const [mounted, setMounted] = useState(false);
-  29 |
-
-the name `generateTasks` is defined multiple times
-
-Import traces:
-  Client Component Browser:
-    ./src/components/projects/AICommandInput.tsx [Client Component Browser]
-    ./src/app/projects/[projectId]/page.tsx [Client Component Browser]
-    ./src/app/projects/[projectId]/page.tsx [Server Component]
-
-  Client Component SSR:
-    ./src/components/projects/AICommandInput.tsx [Client Component SSR]
-    ./src/app/projects/[projectId]/page.tsx [Client Component SSR]
-    ./src/app/projects/[projectId]/page.tsx [Server Component]
-[00:13:48.650] Browser ERROR   ./src/components/projects/AICommandInput.tsx:26:13
-Ecmascript file had an error
-  24 |     const [error, setError] = useState<string | null>(null);
-  25 |     const { isGenerating, generateTasks, analyzeRequirements } = useAIAssistant();
-> 26 |     const { isGenerating, generateTasks, analyzeRequirements } = useAIAssistant();
-     |             ^^^^^^^^^^^^
-  27 |     const textareaRef = useRef<HTMLTextAreaElement>(null);
-  28 |     const [mounted, setMounted] = useState(false);
-  29 |
-
-the name `isGenerating` is defined multiple times
-
-Import traces:
-  Client Component Browser:
-    ./src/components/projects/AICommandInput.tsx [Client Component Browser]
-    ./src/app/projects/[projectId]/page.tsx [Client Component Browser]
-    ./src/app/projects/[projectId]/page.tsx [Server Component]
-
-  Client Component SSR:
-    ./src/components/projects/AICommandInput.tsx [Client Component SSR]
-    ./src/app/projects/[projectId]/page.tsx [Client Component SSR]
-    ./src/app/projects/[projectId]/page.tsx [Server Component]
-[00:13:49.450] Server  LOG     ✓ Compiled in 18ms
-[00:13:50.402] Browser ERROR   ./src/components/projects/AICommandInput.tsx:26:42
-Ecmascript file had an error
-  24 |     const [error, setError] = useState<string | null>(null);
-  25 |     const { isGenerating, generateTasks, analyzeRequirements } = useAIAssistant();
-> 26 |     const { isGenerating, generateTasks, analyzeRequirements } = useAIAssistant();
-     |                                          ^^^^^^^^^^^^^^^^^^^
-  27 |     const textareaRef = useRef<HTMLTextAreaElement>(null);
-  28 |     const [mounted, setMounted] = useState(false);
-  29 |
-
-the name `analyzeRequirements` is defined multiple times
-
-Import traces:
-  Client Component Browser:
-    ./src/components/projects/AICommandInput.tsx [Client Component Browser]
-    ./src/app/projects/[projectId]/page.tsx [Client Component Browser]
-    ./src/app/projects/[projectId]/page.tsx [Server Component]
-
-  Client Component SSR:
-    ./src/components/projects/AICommandInput.tsx [Client Component SSR]
-    ./src/app/projects/[projectId]/page.tsx [Client Component SSR]
-    ./src/app/projects/[projectId]/page.tsx [Server Component]
-[00:13:50.402] Browser ERROR   ./src/components/projects/AICommandInput.tsx:26:27
-Ecmascript file had an error
-  24 |     const [error, setError] = useState<string | null>(null);
-  25 |     const { isGenerating, generateTasks, analyzeRequirements } = useAIAssistant();
-> 26 |     const { isGenerating, generateTasks, analyzeRequirements } = useAIAssistant();
-     |                           ^^^^^^^^^^^^^
-  27 |     const textareaRef = useRef<HTMLTextAreaElement>(null);
-  28 |     const [mounted, setMounted] = useState(false);
-  29 |
-
-the name `generateTasks` is defined multiple times
-
-Import traces:
-  Client Component Browser:
-    ./src/components/projects/AICommandInput.tsx [Client Component Browser]
-    ./src/app/projects/[projectId]/page.tsx [Client Component Browser]
-    ./src/app/projects/[projectId]/page.tsx [Server Component]
-
-  Client Component SSR:
-    ./src/components/projects/AICommandInput.tsx [Client Component SSR]
-    ./src/app/projects/[projectId]/page.tsx [Client Component SSR]
-    ./src/app/projects/[projectId]/page.tsx [Server Component]
-[00:13:50.402] Browser ERROR   ./src/components/projects/AICommandInput.tsx:26:13
-Ecmascript file had an error
-  24 |     const [error, setError] = useState<string | null>(null);
-  25 |     const { isGenerating, generateTasks, analyzeRequirements } = useAIAssistant();
-> 26 |     const { isGenerating, generateTasks, analyzeRequirements } = useAIAssistant();
-     |             ^^^^^^^^^^^^
-  27 |     const textareaRef = useRef<HTMLTextAreaElement>(null);
-  28 |     const [mounted, setMounted] = useState(false);
-  29 |
-
-the name `isGenerating` is defined multiple times
-
-Import traces:
-  Client Component Browser:
-    ./src/components/projects/AICommandInput.tsx [Client Component Browser]
-    ./src/app/projects/[projectId]/page.tsx [Client Component Browser]
-    ./src/app/projects/[projectId]/page.tsx [Server Component]
-
-  Client Component SSR:
-    ./src/components/projects/AICommandInput.tsx [Client Component SSR]
-    ./src/app/projects/[projectId]/page.tsx [Client Component SSR]
-    ./src/app/projects/[projectId]/page.tsx [Server Component]
-[00:14:00.293] Server  LOG     ✓ Compiled in 18ms
-[00:22:10.952] Server  LOG     ✓ Compiled in 24ms
-[00:27:02.640] Server  LOG     ✓ Compiled in 20ms
-[00:35:21.816] Browser INFO    %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
-[00:35:22.020] Browser WARN    Clerk: Clerk has been loaded with development keys. Development instances have strict usage limits and should not be used when deploying your application to production. Learn more: https://clerk.com/docs/deployments/overview
-[00:35:22.020] Browser WARN    Clerk: The prop "afterSignInUrl" is deprecated and should be replaced with the new "fallbackRedirectUrl" or "forceRedirectUrl" props instead. Learn more: https://clerk.com/docs/guides/custom-redirects#redirect-url-props
-[00:35:45.790] Browser INFO    %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
-[00:35:45.790] Browser WARN    Clerk: Clerk has been loaded with development keys. Development instances have strict usage limits and should not be used when deploying your application to production. Learn more: https://clerk.com/docs/deployments/overview
-[00:35:45.790] Browser WARN    Clerk: The prop "afterSignInUrl" is deprecated and should be replaced with the new "fallbackRedirectUrl" or "forceRedirectUrl" props instead. Learn more: https://clerk.com/docs/guides/custom-redirects#redirect-url-props
-[01:05:29.472] Browser LOG     Attempting reconnect in 90ms
-[01:05:31.763] Browser LOG     WebSocket reconnected at t=142.7s after disconnect due to InactiveServer
-[01:40:12.835] Browser LOG     WebSocket closed with code 1006
-[01:40:12.835] Browser LOG     Attempting reconnect in 691ms
-[01:56:05.056] Browser LOG     WebSocket reconnected at t=198.5s after disconnect due to closed with code 1006
-[01:56:06.383] Browser LOG     WebSocket reconnected at t=199.8s
-[02:37:26.341] Browser LOG     WebSocket closed with code 1006
-[02:37:26.341] Browser LOG     Attempting reconnect in 650ms
-[02:37:29.214] Browser LOG     WebSocket reconnected at t=215.7s after disconnect due to closed with code 1006
-[03:11:01.883] Browser LOG     WebSocket closed with code 1006
-[03:11:01.883] Browser LOG     Attempting reconnect in 1481ms
-[03:27:00.719] Browser LOG     WebSocket reconnected at t=271.7s after disconnect due to closed with code 1006
-[03:42:14.242] Browser LOG     WebSocket reconnected at t=276.7s
-[05:09:19.780] Browser LOG     WebSocket closed with code 1006
-[05:09:19.780] Browser LOG     Attempting reconnect in 921ms
-[05:09:23.215] Browser LOG     WebSocket reconnected at t=351.6s after disconnect due to closed with code 1006
-[05:09:24.626] Browser LOG     WebSocket reconnected at t=353s
-[05:57:51.605] Browser LOG     WebSocket closed with code 1006
-[05:57:51.605] Browser LOG     Attempting reconnect in 849ms
-[05:57:54.108] Browser LOG     WebSocket reconnected at t=368.5s after disconnect due to closed with code 1006
-[06:34:11.484] Browser LOG     WebSocket closed with code 1006
-[06:34:11.484] Browser LOG     Attempting reconnect in 614ms
-[06:34:14.036] Browser LOG     WebSocket reconnected at t=385.5s after disconnect due to closed with code 1006
-[06:34:15.308] Browser LOG     WebSocket reconnected at t=386.8s
-[07:24:15.157] Browser LOG     WebSocket closed with code 1006
-[07:24:15.157] Browser LOG     Attempting reconnect in 1252ms
-[07:41:10.984] Browser LOG     WebSocket reconnected at t=446.5s after disconnect due to closed with code 1006
-[08:35:20.260] Browser LOG     WebSocket reconnected at t=476.2s
-[09:26:54.877] Browser LOG     Attempting reconnect in 100ms
-[09:36:08.988] Browser LOG     WebSocket reconnected at t=569.8s after disconnect due to InactiveServer
-[09:36:10.609] Browser LOG     WebSocket closed with code 1006
-[09:36:10.609] Browser LOG     Attempting reconnect in 1014ms
-[09:36:14.227] Browser LOG     WebSocket reconnected at t=575s after disconnect due to closed with code 1006
-[09:36:15.635] Browser LOG     WebSocket reconnected at t=576.4s
-[10:37:15.607] Browser LOG     WebSocket closed with code 1006
-[10:37:15.607] Browser LOG     Attempting reconnect in 1222ms
-[10:37:19.545] Browser LOG     WebSocket reconnected at t=642.4s after disconnect due to closed with code 1006
-[10:37:20.738] Browser LOG     WebSocket reconnected at t=643.6s
-[11:38:14.383] Browser LOG     WebSocket closed with code 1006
-[11:38:14.383] Browser LOG     Attempting reconnect in 1450ms
-[11:38:18.384] Browser LOG     WebSocket reconnected at t=703.4s after disconnect due to closed with code 1006
-[11:38:19.544] Browser LOG     WebSocket reconnected at t=704.6s
-[12:15:59.457] Browser LOG     WebSocket closed with code 1006
-[12:15:59.457] Browser LOG     Attempting reconnect in 639ms
-[12:16:02.500] Browser LOG     WebSocket reconnected at t=758.3s after disconnect due to closed with code 1006
-[12:58:46.127] Browser LOG     WebSocket closed with code 1006
-[12:58:46.127] Browser LOG     Attempting reconnect in 733ms
-[12:58:48.441] Browser LOG     WebSocket reconnected at t=786.3s after disconnect due to closed with code 1006
-[12:58:49.754] Browser LOG     WebSocket reconnected at t=787.6s
-[14:17:03.342] Browser LOG     WebSocket closed with code 1006
-[14:17:03.342] Browser LOG     Attempting reconnect in 1122ms
-[14:17:07.131] Browser LOG     WebSocket reconnected at t=848.7s after disconnect due to closed with code 1006
-[14:17:08.755] Browser LOG     WebSocket reconnected at t=850.3s
-[14:49:41.720] Browser LOG     WebSocket closed with code 1006
-[14:49:41.720] Browser LOG     Attempting reconnect in 1485ms
-[15:06:03.681] Browser LOG     WebSocket reconnected at t=904.2s after disconnect due to closed with code 1006
-[15:18:15.275] Browser LOG     WebSocket closed with code 1006
-[15:18:15.275] Browser LOG     Attempting reconnect in 1178ms
-[15:18:18.685] Browser LOG     WebSocket reconnected at t=923.5s after disconnect due to closed with code 1006
-[15:18:19.698] Browser LOG     WebSocket reconnected at t=924.9s
-[16:07:31.653] Browser LOG     WebSocket closed with code 1006
-[16:07:31.653] Browser LOG     Attempting reconnect in 1401ms
-[16:07:34.970] Browser LOG     WebSocket reconnected at t=953.8s after disconnect due to closed with code 1006
-[16:19:03.582] Browser LOG     WebSocket closed with code 1006
-[16:19:03.582] Browser LOG     Attempting reconnect in 1237ms
-[16:19:06.338] Browser LOG     WebSocket reconnected at t=958.5s after disconnect due to closed with code 1006
-[16:19:08.386] Browser LOG     WebSocket reconnected at t=960.6s
-[17:04:05.803] Browser LOG     WebSocket closed with code 1006
-[17:04:05.803] Browser LOG     Attempting reconnect in 1190ms
-[17:04:09.149] Browser LOG     WebSocket reconnected at t=1018.4s after disconnect due to closed with code 1006
-[17:36:28.169] Browser LOG     Attempting reconnect in 108ms
-[17:36:30.565] Browser LOG     WebSocket reconnected at t=1111.1s after disconnect due to InactiveServer
-[17:54:11.606] Browser LOG     WebSocket reconnected at t=1115.5s
-[18:55:30.904] Browser LOG     Attempting reconnect in 104ms
-[18:55:33.236] Browser LOG     WebSocket reconnected at t=1178.2s after disconnect due to InactiveServer
-[19:12:01.421] Browser LOG     WebSocket reconnected at t=1182.8s
-[19:22:03.800] Browser LOG     WebSocket closed with code 1006
-[19:22:03.800] Browser LOG     Attempting reconnect in 966ms
-[19:22:06.125] Browser LOG     WebSocket reconnected at t=1189.8s after disconnect due to closed with code 1006
-[20:10:36.556] Browser LOG     WebSocket closed with code 1006
-[20:10:36.556] Browser LOG     Attempting reconnect in 599ms
-[20:10:39.038] Browser LOG     WebSocket reconnected at t=1247.6s after disconnect due to closed with code 1006
-[20:23:15.259] Browser LOG     WebSocket closed with code 1006
-[20:23:15.259] Browser LOG     Attempting reconnect in 1093ms
-[20:23:18.785] Browser LOG     WebSocket reconnected at t=1265.7s after disconnect due to closed with code 1006
-[20:23:19.993] Browser LOG     WebSocket reconnected at t=1266.9s
-[20:31:03.791] Browser LOG     WebSocket closed with code 1006
-[20:31:03.792] Browser LOG     Attempting reconnect in 877ms
-[20:31:05.563] Browser LOG     WebSocket reconnected at t=1300.6s after disconnect due to closed with code 1006
+    ./src/features/projects/components/TaskCard.tsx [Client Component SSR]
+    ./src/app/(authenticated)/projects/[projectId]/page.tsx [Client Component SSR]
+    ./src/app/(authenticated)/projects/[projectId]/page.tsx [Server Component]
+[01:17:51.666] Server  LOG     ✓ Compiled in 29ms
+[01:18:01.899] Server  LOG     ✓ Compiled in 27ms
+[01:18:02.902] Browser ERROR   uncaughtError: ReferenceError: AnimatePresence is not defined
+[01:18:04.266] Server  WARN    ⚠ Fast Refresh had to perform a full reload due to a runtime error.
+[01:18:04.292] Server  LOG     ✓ Compiled in 36ms
+[01:18:04.692] Browser INFO    %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
+[01:18:04.692] Browser WARN    Clerk: Clerk has been loaded with development keys. Development instances have strict usage limits and should not be used when deploying your application to production. Learn more: https://clerk.com/docs/deployments/overview
+[01:18:04.692] Browser WARN    Clerk: The prop "afterSignInUrl" is deprecated and should be replaced with the new "fallbackRedirectUrl" or "forceRedirectUrl" props instead. Learn more: https://clerk.com/docs/guides/custom-redirects#redirect-url-props
+[01:21:37.037] Browser INFO    %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
+[01:21:37.037] Browser WARN    Clerk: Clerk has been loaded with development keys. Development instances have strict usage limits and should not be used when deploying your application to production. Learn more: https://clerk.com/docs/deployments/overview
+[01:21:37.037] Browser WARN    Clerk: The prop "afterSignInUrl" is deprecated and should be replaced with the new "fallbackRedirectUrl" or "forceRedirectUrl" props instead. Learn more: https://clerk.com/docs/guides/custom-redirects#redirect-url-props
