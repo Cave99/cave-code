@@ -47,15 +47,15 @@ export function ProjectCard({ project, taskCount }: ProjectCardProps) {
 
                 <div className="pl-3">
                     <div className="flex items-start justify-between mb-2">
-                        <div className="flex items-center gap-2">
-                            <Folder className="w-4 h-4" style={{ color: project.color || '#64748b' }} />
-                            <h3 className="font-medium text-foreground group-hover:text-blue-400 transition-colors">
+                        <div className="flex items-center gap-2 min-w-0">
+                            <Folder className="w-4 h-4 shrink-0" style={{ color: project.color || '#64748b' }} />
+                            <h3 className="font-medium text-foreground group-hover:text-blue-400 transition-colors truncate">
                                 {project.name}
                             </h3>
                         </div>
                         <button
                             onClick={(e) => e.preventDefault()}
-                            className="opacity-0 group-hover:opacity-100 p-1 hover:bg-surface-hover rounded-lg transition-all"
+                            className="opacity-100 md:opacity-0 p-2 -mr-2 -mt-2 hover:bg-surface-hover rounded-lg transition-all shrink-0"
                         >
                             <MoreHorizontal className="w-4 h-4 text-muted" />
                         </button>

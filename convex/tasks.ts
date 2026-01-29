@@ -265,3 +265,45 @@ export const remove = mutation({
         await ctx.db.delete(args.taskId);
     },
 });
+
+export const toggleSubtask = mutation({
+    args: { 
+        subtaskId: v.id("tasks"),
+        status: v.optional(v.union(
+            v.literal("todo"),
+            v.literal("in_progress"),
+            v.literal("review"),
+            v.literal("done"),
+            v.literal("cancelled")
+        )),
+    },
+    handler: async (ctx, args) => {
+        const identity = await ctx.auth.getUserIdentity();
+        if (!identity) throw new Error("Not authenticated");
+
+        const subtask = await ctx.db.get(args.subtaskId);
+        if (!subtask) throw new Error("Subtask not found");
+
+        await ctx.db.patch(args.subtaskId, {
+            status: args.status,
+            updatedAt: Date.now(),
+        });
+    },
+});
+
+export const updateSubtask = mutation({
+    args: {
+        subtaskId: v.id("tasks"),
+        title: v.optional(v.string()),
+    },
+    handler: async (ctx, args) => {
+        const identity = await ctx.auth.getUserIdentity();
+        if (!identity) throw new Error("Not authenticated");
+
+        const { subtaskId, ...updates } = args;
+        await ctx.db.patch(subtaskId, {
+            ...updates,
+            updatedAt: Date.now(),
+        });
+    },
+});

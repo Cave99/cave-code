@@ -48,11 +48,11 @@ export default function ProjectsPage() {
     return (
         <div className="flex flex-col h-full">
             {/* Header */}
-            <div className="p-6 border-b border-border">
-                <div className="flex items-center justify-between mb-6">
+            <div className="p-4 md:p-6 border-b border-border">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
                     <div>
                         <div className="flex items-center gap-2 mb-1">
-                            <h1 className="text-2xl font-bold text-foreground">{headerTitle}</h1>
+                            <h1 className="text-xl md:text-2xl font-bold text-foreground">{headerTitle}</h1>
                             {!allProjectsView && activeWorkspace && (
                                 <span className="px-2 py-0.5 text-[10px] font-medium bg-blue-500/10 text-blue-400 rounded-full border border-blue-500/20">
                                     Workspace
@@ -67,7 +67,7 @@ export default function ProjectsPage() {
                     <div className="flex items-center gap-3">
                         <button
                             onClick={() => setIsCreateModalOpen(true)}
-                            className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-500 transition-colors"
+                            className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-500 transition-colors w-full sm:w-auto justify-center"
                         >
                             <Plus className="w-4 h-4" />
                             New Project
@@ -76,8 +76,8 @@ export default function ProjectsPage() {
                 </div>
 
                 {/* Search & Filters */}
-                <div className="flex items-center gap-4">
-                    <div className="relative flex-1 max-w-md">
+                <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
+                    <div className="relative flex-1 w-full max-w-none sm:max-w-md">
                         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted" />
                         <input
                             type="text"
@@ -88,7 +88,7 @@ export default function ProjectsPage() {
                         />
                     </div>
 
-                    <div className="flex items-center gap-1 p-1 bg-surface/50 rounded-lg">
+                    <div className="flex items-center gap-1 p-1 bg-surface/50 rounded-lg self-start sm:self-auto">
                         <button
                             onClick={() => setViewMode('grid')}
                             className={`p-2 rounded-md transition-colors ${viewMode === 'grid' ? 'bg-surface-hover text-foreground' : 'text-muted hover:text-foreground'
@@ -134,7 +134,7 @@ export default function ProjectsPage() {
                         </button>
                     </div>
                 ) : viewMode === 'grid' ? (
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
                         {filteredProjects.map((project: any, index: number) => (
                             <motion.div
                                 key={project._id}

@@ -35,6 +35,9 @@ export function useKanban(projectId: Id<"projects">) {
     const updateTaskOrder = useMutation(api.tasks.updateOrder);
     const createTask = useMutation(api.tasks.create);
     const deleteTask = useMutation(api.tasks.remove);
+    const toggleSubtask = useMutation(api.tasks.toggleSubtask);
+    const updateSubtask = useMutation(api.tasks.updateSubtask);
+    const createSubtask = useMutation(api.tasks.create);
 
     const [draggedTask, setDraggedTask] = useState<KanbanTask | null>(null);
     const [optimisticColumns, setOptimisticColumns] = useState<any>(null);
@@ -66,8 +69,14 @@ export function useKanban(projectId: Id<"projects">) {
         // Calculate new order positions
         const updates: Array<{ taskId: Id<"tasks">; status: string; order: number }> = [];
 
-        // Deep copy columns to modify safely
-        const nextColumns = JSON.parse(JSON.stringify(currentColumns));
+        // Deep copy columns to modify safely - preserve subtasks
+        const nextColumns: Record<string, KanbanTask[]> = {};
+        for (const [status, tasks] of Object.entries(currentColumns)) {
+            nextColumns[status] = (tasks as KanbanTask[]).map((task: KanbanTask) => ({
+                ...task,
+                subtasks: task.subtasks ? [...task.subtasks] : undefined
+            }));
+        }
 
         // Find source column
         const sourceStatus = Object.keys(nextColumns).find(status =>
@@ -84,7 +93,7 @@ export function useKanban(projectId: Id<"projects">) {
         const [movedTask] = sourceList.splice(taskIndex, 1);
 
         // Update task status
-        movedTask.status = newStatus;
+        movedTask.status = newStatus as KanbanTask["status"];
 
         // Insert into destination
         // @ts-ignore
@@ -188,6 +197,36 @@ export function useKanban(projectId: Id<"projects">) {
         await deleteTask({ taskId });
     }, [deleteTask]);
 
+    const toggleSubtaskStatus = useCallback(async (
+        subtaskId: Id<"tasks">,
+        status: "todo" | "in_progress" | "review" | "done" | "cancelled"
+    ) => {
+        await toggleSubtask({ subtaskId, status });
+    }, [toggleSubtask]);
+
+    const updateSubtaskTitle = useCallback(async (
+        subtaskId: Id<"tasks">,
+        title: string
+    ) => {
+        await updateSubtask({ subtaskId, title });
+    }, [updateSubtask]);
+
+    const addSubtask = useCallback(async (
+        parentTaskId: Id<"tasks">,
+        title: string
+    ) => {
+        await createSubtask({
+            parentTaskId,
+            title,
+            status: "todo",
+            priority: "low",
+        });
+    }, [createSubtask]);
+
+    const deleteSubtask = useCallback(async (subtaskId: Id<"tasks">) => {
+        await deleteTask({ taskId: subtaskId });
+    }, [deleteTask]);
+
     // Memoize the returned data to prevent creating new object references on every render
     // This is CRITICAL to prevent infinite update loops in consuming components
     const memoizedKanbanData = useMemo(() => {
@@ -219,5 +258,9 @@ export function useKanban(projectId: Id<"projects">) {
         updateTaskPriority,
         addTask,
         removeTask,
+        toggleSubtaskStatus,
+        updateSubtaskTitle,
+        addSubtask,
+        deleteSubtask,
     };
 }

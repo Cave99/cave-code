@@ -17,6 +17,10 @@ interface KanbanColumnProps {
     onPriorityChange?: (taskId: any, newPriority: string) => void;
     onStatusChange?: (taskId: any, newStatus: string) => void;
     onDelete?: (taskId: any) => void;
+    onSubtaskToggle?: (subtaskId: any, newStatus: string) => void;
+    onSubtaskUpdate?: (subtaskId: any, updates: { title?: string }) => void;
+    onSubtaskDelete?: (subtaskId: any) => void;
+    onSubtaskAdd?: (parentTaskId: any, title: string) => void;
 }
 
 const columnColors: Record<string, string> = {
@@ -26,11 +30,11 @@ const columnColors: Record<string, string> = {
     done: 'from-green-500/5 to-green-500/5',
 };
 
-export function KanbanColumn({ id, projectId, title, tasks, color, onTaskClick, onPriorityChange, onStatusChange, onDelete }: KanbanColumnProps) {
+export function KanbanColumn({ id, projectId, title, tasks, color, onTaskClick, onPriorityChange, onStatusChange, onDelete, onSubtaskToggle, onSubtaskUpdate, onSubtaskDelete, onSubtaskAdd }: KanbanColumnProps) {
     const { setNodeRef, isOver } = useDroppable({ id });
 
     return (
-        <div className="flex flex-col min-w-[300px] max-w-[300px]">
+        <div className="flex flex-col min-w-[260px] md:min-w-[300px] max-w-[260px] md:max-w-[300px]">
             {/* Column Header */}
             <div className={`flex items-center justify-between px-2 py-2 mb-3 rounded-t-lg bg-gradient-to-r ${columnColors[id] || 'from-gray-500/5'}`}>
                 <div className="flex items-center gap-2">
@@ -65,6 +69,10 @@ export function KanbanColumn({ id, projectId, title, tasks, color, onTaskClick, 
                                 onPriorityChange={onPriorityChange}
                                 onStatusChange={onStatusChange}
                                 onDelete={onDelete}
+                                onSubtaskToggle={onSubtaskToggle}
+                                onSubtaskUpdate={onSubtaskUpdate}
+                                onSubtaskDelete={onSubtaskDelete}
+                                onSubtaskAdd={onSubtaskAdd}
                             />
                         ))}
                     </div>

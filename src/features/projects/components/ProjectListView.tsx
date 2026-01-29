@@ -32,6 +32,10 @@ interface ProjectListViewProps {
     onPriorityChange?: (taskId: any, newPriority: string) => void;
     onStatusChange?: (taskId: any, newStatus: string) => void;
     onDelete?: (taskId: any) => void;
+    onSubtaskToggle?: (subtaskId: any, newStatus: string) => void;
+    onSubtaskUpdate?: (subtaskId: any, updates: { title?: string }) => void;
+    onSubtaskDelete?: (subtaskId: any) => void;
+    onSubtaskAdd?: (parentTaskId: any, title: string) => void;
 }
 
 // Drop animation configuration
@@ -45,7 +49,7 @@ const dropAnimation: DropAnimation = {
     }),
 };
 
-export function ProjectListView({ projectId, columns, tasks, onTaskClick, onDragEnd, onPriorityChange, onStatusChange, onDelete }: ProjectListViewProps) {
+export function ProjectListView({ projectId, columns, tasks, onTaskClick, onDragEnd, onPriorityChange, onStatusChange, onDelete, onSubtaskToggle, onSubtaskUpdate, onSubtaskDelete, onSubtaskAdd }: ProjectListViewProps) {
     const [activeId, setActiveId] = useState<UniqueIdentifier | null>(null);
     // Track final position without causing re-renders during drag
     const dragDataRef = useRef<{ overId: string | null; destColumn: string | null }>({ overId: null, destColumn: null });
@@ -176,10 +180,15 @@ export function ProjectListView({ projectId, columns, tasks, onTaskClick, onDrag
             onDragStart={handleDragStart}
             onDragOver={handleDragOver}
             onDragEnd={handleDragEnd}
+            measuring={{
+                droppable: {
+                    strategy: MeasuringStrategy.BeforeDragging,
+                },
+            }}
         >
-            <div className="flex-1 overflow-y-auto p-6">
+            <div className="flex-1 overflow-y-auto p-4 md:p-6">
                 <div className="space-y-6 max-w-5xl mx-auto">
-                    <div className="space-y-8">
+                    <div className="space-y-6 md:space-y-8">
                         {columnData.map((column) => (
                             <ListColumn
                                 key={column.id}
@@ -191,6 +200,10 @@ export function ProjectListView({ projectId, columns, tasks, onTaskClick, onDrag
                                 onPriorityChange={onPriorityChange}
                                 onStatusChange={onStatusChange}
                                 onDelete={onDelete}
+                                onSubtaskToggle={onSubtaskToggle}
+                                onSubtaskUpdate={onSubtaskUpdate}
+                                onSubtaskDelete={onSubtaskDelete}
+                                onSubtaskAdd={onSubtaskAdd}
                             />
                         ))}
                     </div>

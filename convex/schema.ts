@@ -134,4 +134,26 @@ export default defineSchema({
         createdAt: v.number(),
     }).index("by_task", ["taskId"])
         .index("by_depends_on", ["dependsOnTaskId"]),
+
+    // Notes Feature Tables
+    notebooks: defineTable({
+        userId: v.string(),
+        name: v.string(),
+        color: v.optional(v.string()),
+        createdAt: v.number(),
+        updatedAt: v.number(),
+    }).index("by_userId", ["userId"]),
+
+    notes: defineTable({
+        userId: v.string(),
+        notebookId: v.optional(v.id("notebooks")),
+        title: v.string(),
+        content: v.string(),
+        tags: v.optional(v.array(v.string())),
+        isArchived: v.optional(v.boolean()),
+        createdAt: v.number(),
+        updatedAt: v.number(),
+    }).index("by_userId", ["userId"])
+        .index("by_notebook", ["notebookId"])
+        .index("by_user_updated", ["userId", "updatedAt"]),
 });

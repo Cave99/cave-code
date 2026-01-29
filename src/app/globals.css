@@ -110,3 +110,162 @@
     --color-foreground: #f5f5f5;
     --color-muted: #a3a3a3;
 }
+
+/* Tiptap Editor Styles */
+.tiptap {
+    /* Headings */
+    h1 {
+        @apply text-3xl font-bold mt-8 mb-4 first:mt-0 last:mb-0 text-foreground;
+    }
+
+    h2 {
+        @apply text-2xl font-semibold mt-6 mb-3 first:mt-0 last:mb-0 text-foreground;
+    }
+
+    h3 {
+        @apply text-xl font-semibold mt-4 mb-2 first:mt-0 last:mb-0 text-foreground;
+    }
+
+    /* Paragraphs */
+    p {
+        @apply my-3 first:mt-0 last:mb-0 text-foreground;
+    }
+
+    /* Lists */
+    ul,
+    ol {
+        @apply my-3 pl-6 first:mt-0 last:mb-0;
+    }
+
+    ul {
+        @apply list-disc;
+    }
+
+    ol {
+        @apply list-decimal;
+    }
+
+    ul li,
+    ol li {
+        @apply my-1 text-foreground;
+    }
+
+    ul li::marker,
+    ol li::marker {
+        @apply text-foreground;
+    }
+
+    /* Task Lists */
+    ul[data-type="taskList"] {
+        @apply list-none pl-0 my-3;
+    }
+
+    ul[data-type="taskList"] li {
+        @apply flex items-start gap-2 my-1;
+    }
+
+    ul[data-type="taskList"] li > label {
+        @apply flex items-center mt-0.5;
+    }
+
+    ul[data-type="taskList"] li > label input[type="checkbox"] {
+        @apply w-4 h-4 rounded border-border bg-surface cursor-pointer accent-blue-500;
+    }
+
+    ul[data-type="taskList"] li > div {
+        @apply flex-1;
+    }
+
+    ul[data-type="taskList"] li[data-checked="true"] > div {
+        @apply line-through text-muted;
+    }
+
+    /* Nested task lists */
+    ul[data-type="taskList"] ul[data-type="taskList"] {
+        @apply mt-1 ml-4;
+    }
+
+    /* Tables */
+    table {
+        @apply w-full border-collapse my-4 text-sm;
+    }
+
+    th,
+    td {
+        @apply border border-border px-3 py-2 text-left;
+    }
+
+    th {
+        @apply bg-surface font-semibold text-foreground;
+    }
+
+    td {
+        @apply text-foreground;
+    }
+
+    tr:nth-child(even) {
+        @apply bg-surface/30;
+    }
+
+    /* Code Blocks */
+    pre {
+        @apply bg-surface rounded-lg p-4 my-4 overflow-x-auto border border-border;
+    }
+
+    pre code {
+        @apply bg-transparent p-0 text-sm font-mono text-foreground;
+    }
+
+    /* Inline Code */
+    code {
+        @apply bg-surface px-1.5 py-0.5 rounded text-sm font-mono text-foreground;
+    }
+
+    /* Blockquotes */
+    blockquote {
+        @apply border-l-4 border-border pl-4 my-4 italic text-muted;
+    }
+
+    /* Horizontal Rule */
+    hr {
+        @apply border-border my-6;
+    }
+
+    /* Links */
+    a {
+        @apply text-blue-400 hover:text-blue-300 underline;
+    }
+
+    /* Selection */
+    ::selection {
+        @apply bg-blue-500/30;
+    }
+}
+
+    /* Light theme adjustments for editor */
+    .light .tiptap {
+        h1, h2, h3, p, td, ul li, ol li {
+            @apply text-foreground;
+        }
+
+        ul li::marker,
+        ol li::marker {
+            @apply text-foreground;
+        }
+
+        th {
+            @apply bg-neutral-100;
+        }
+
+        tr:nth-child(even) {
+            @apply bg-neutral-50;
+        }
+
+        pre, code {
+            @apply bg-neutral-100;
+        }
+
+        blockquote {
+            @apply border-neutral-300;
+        }
+    }

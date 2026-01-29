@@ -18,9 +18,13 @@ interface ListColumnProps {
     onPriorityChange?: (taskId: any, newPriority: string) => void;
     onStatusChange?: (taskId: any, newStatus: string) => void;
     onDelete?: (taskId: any) => void;
+    onSubtaskToggle?: (subtaskId: any, newStatus: string) => void;
+    onSubtaskUpdate?: (subtaskId: any, updates: { title?: string }) => void;
+    onSubtaskDelete?: (subtaskId: any) => void;
+    onSubtaskAdd?: (parentTaskId: any, title: string) => void;
 }
 
-export function ListColumn({ id, projectId, title, tasks, onTaskClick, onPriorityChange, onStatusChange, onDelete }: ListColumnProps) {
+export function ListColumn({ id, projectId, title, tasks, onTaskClick, onPriorityChange, onStatusChange, onDelete, onSubtaskToggle, onSubtaskUpdate, onSubtaskDelete, onSubtaskAdd }: ListColumnProps) {
     const { setNodeRef, isOver } = useDroppable({ id });
 
     // Memoize the items array to prevent unnecessary re-renders in SortableContext
@@ -44,6 +48,10 @@ export function ListColumn({ id, projectId, title, tasks, onTaskClick, onPriorit
                                 onPriorityChange={onPriorityChange}
                                 onStatusChange={onStatusChange}
                                 onDelete={onDelete}
+                                onSubtaskToggle={onSubtaskToggle}
+                                onSubtaskUpdate={onSubtaskUpdate}
+                                onSubtaskDelete={onSubtaskDelete}
+                                onSubtaskAdd={onSubtaskAdd}
                             />
                         ))}
                     </AnimatePresence>

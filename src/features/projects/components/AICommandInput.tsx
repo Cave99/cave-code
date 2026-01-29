@@ -24,11 +24,26 @@ export function AICommandInput({ projectId, onTaskGenerated }: AICommandInputPro
     const [error, setError] = useState<string | null>(null);
     const { isGenerating, generateTasks, analyzeRequirements } = useAIAssistant();
     const textareaRef = useRef<HTMLTextAreaElement>(null);
+    const containerRef = useRef<HTMLDivElement>(null);
     const [mounted, setMounted] = useState(false);
 
     useEffect(() => {
         setMounted(true);
     }, []);
+
+    // Close presets when clicking outside
+    useEffect(() => {
+        const handleClickOutside = (event: MouseEvent) => {
+            if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+                setShowPresets(false);
+            }
+        };
+
+        if (showPresets) {
+            document.addEventListener('mousedown', handleClickOutside);
+            return () => document.removeEventListener('mousedown', handleClickOutside);
+        }
+    }, [showPresets]);
 
     // Consultation State
     const [showConsultation, setShowConsultation] = useState(false);
@@ -90,7 +105,7 @@ export function AICommandInput({ projectId, onTaskGenerated }: AICommandInputPro
     };
 
     return (
-        <div className="relative">
+        <div ref={containerRef} className="relative">
             <AnimatePresence>
                 {showPresets && !input && (
                     <motion.div

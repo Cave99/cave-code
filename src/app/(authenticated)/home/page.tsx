@@ -3,7 +3,7 @@
 import { UserButton } from "@clerk/nextjs";
 import { Authenticated, AuthLoading } from "convex/react";
 import Link from 'next/link';
-import { Sparkles, MessageSquare, LayoutGrid, ArrowRight } from 'lucide-react';
+import { Sparkles, MessageSquare, LayoutGrid, ArrowRight, FileText } from 'lucide-react';
 import { motion } from 'framer-motion';
 
 const features = [
@@ -25,6 +25,15 @@ const features = [
         gradient: 'from-violet-500 to-purple-400',
         bgGlow: 'bg-violet-500/20',
     },
+    {
+        id: 'notes',
+        title: 'Notes',
+        description: 'Markdown WYSIWYG editor with notebooks, tags, and full-text search.',
+        href: '/notes',
+        icon: FileText,
+        gradient: 'from-emerald-500 to-teal-400',
+        bgGlow: 'bg-emerald-500/20',
+    },
 ];
 
 function FeatureCard({ feature, index }: { feature: typeof features[0]; index: number }) {
@@ -36,13 +45,13 @@ function FeatureCard({ feature, index }: { feature: typeof features[0]; index: n
             transition={{ delay: index * 0.1 + 0.2, duration: 0.5, ease: 'easeOut' }}
         >
             <Link href={feature.href}>
-                <div className="group relative h-full p-8 rounded-3xl bg-surface/40 border border-border/50 hover:border-white/20 backdrop-blur-xl overflow-hidden transition-all duration-500 hover:shadow-2xl hover:-translate-y-1 cursor-pointer">
+                <div className="group relative h-full p-6 md:p-8 rounded-2xl md:rounded-3xl bg-surface/40 border border-border/50 hover:border-white/20 backdrop-blur-xl overflow-hidden transition-all duration-500 hover:shadow-2xl hover:-translate-y-1 cursor-pointer">
                     {/* Glow effect */}
-                    <div className={`absolute -top-20 -right-20 w-64 h-64 ${feature.bgGlow} blur-3xl rounded-full opacity-0 group-hover:opacity-50 transition-opacity duration-700`} />
+                    <div className={`absolute -top-20 -right-20 w-48 md:w-64 h-48 md:h-64 ${feature.bgGlow} blur-3xl rounded-full opacity-0 group-hover:opacity-50 transition-opacity duration-700`} />
 
                     {/* Icon */}
-                    <div className={`relative z-10 w-16 h-16 rounded-2xl bg-gradient-to-br ${feature.gradient} flex items-center justify-center mb-6 shadow-lg group-hover:scale-110 transition-transform duration-300`}>
-                        <Icon className="w-8 h-8 text-white" />
+                    <div className={`relative z-10 w-12 h-12 md:w-16 md:h-16 rounded-xl md:rounded-2xl bg-gradient-to-br ${feature.gradient} flex items-center justify-center mb-4 md:mb-6 shadow-lg group-hover:scale-110 transition-transform duration-300`}>
+                        <Icon className="w-6 h-6 md:w-8 md:h-8 text-white" />
                     </div>
 
                     {/* Content */}
@@ -97,23 +106,23 @@ export default function DashboardPage() {
             </header>
 
             {/* Main Content */}
-            <main className="pt-32 pb-16 px-6 max-w-5xl mx-auto">
+            <main className="pt-20 md:pt-32 pb-12 md:pb-16 px-4 md:px-6 max-w-5xl mx-auto">
                 <Authenticated>
                     <motion.div
                         initial={{ opacity: 0, y: 20 }}
                         animate={{ opacity: 1, y: 0 }}
                         transition={{ duration: 0.5 }}
-                        className="text-center mb-16"
+                        className="text-center mb-12 md:mb-16"
                     >
-                        <h1 className="text-4xl md:text-5xl font-bold bg-clip-text text-transparent bg-gradient-to-br from-white via-white to-white/50 mb-4">
+                        <h1 className="text-3xl md:text-4xl lg:text-5xl font-bold bg-clip-text text-transparent bg-gradient-to-br from-white via-white to-white/50 mb-3 md:mb-4">
                             Welcome to Cave Code
                         </h1>
-                        <p className="text-lg text-muted max-w-xl mx-auto">
+                        <p className="text-base md:text-lg text-muted max-w-xl mx-auto">
                             Choose a feature to get started with your AI-powered development workflow.
                         </p>
                     </motion.div>
 
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-6">
                         {features.map((feature, index) => (
                             <FeatureCard key={feature.id} feature={feature} index={index} />
                         ))}

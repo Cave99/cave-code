@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { useQuery } from 'convex/react';
 import { api } from '@/convex/_generated/api';
 import { UserButton } from '@clerk/nextjs';
-import { Plus, LayoutGrid, Settings, Folder } from 'lucide-react';
+import { Plus, LayoutGrid, Settings, Folder, Home, FileText, MessageSquare } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import Link from 'next/link';
 import { CreateProjectModal } from '@/features/projects/components/CreateProjectModal';
@@ -59,7 +59,29 @@ function ProjectsSidebar() {
                 onCreate={handleCreateWorkspace}
             />
 
-            {/* 2. Projects List (Scoped) */}
+            {/* 2. Navigation */}
+            <div className="px-3 py-2 border-b border-border space-y-1">
+                <Link href="/home">
+                    <div className="flex items-center gap-2 px-2 py-1.5 text-sm text-muted hover:text-foreground hover:bg-white/5 rounded-md cursor-pointer transition-colors">
+                        <Home className="w-4 h-4" />
+                        <span>Back to Home</span>
+                    </div>
+                </Link>
+                <Link href="/chat">
+                    <div className="flex items-center gap-2 px-2 py-1.5 text-sm text-muted hover:text-foreground hover:bg-white/5 rounded-md cursor-pointer transition-colors">
+                        <MessageSquare className="w-4 h-4" />
+                        <span>Chat</span>
+                    </div>
+                </Link>
+                <Link href="/notes">
+                    <div className="flex items-center gap-2 px-2 py-1.5 text-sm text-muted hover:text-foreground hover:bg-white/5 rounded-md cursor-pointer transition-colors">
+                        <FileText className="w-4 h-4" />
+                        <span>Notes</span>
+                    </div>
+                </Link>
+            </div>
+
+            {/* 3. Projects List (Scoped) */}
             <div className="flex-1 overflow-y-auto px-3 py-2 custom-scrollbar">
                 <div className="flex items-center justify-between mb-2 px-2">
                     <h3 className="text-xs font-semibold text-muted uppercase tracking-wider">Projects</h3>

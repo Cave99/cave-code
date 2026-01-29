@@ -15,6 +15,7 @@ import type * as dependencies from "../dependencies.js";
 import type * as kanban from "../kanban.js";
 import type * as messages from "../messages.js";
 import type * as milestones from "../milestones.js";
+import type * as notes from "../notes.js";
 import type * as projects from "../projects.js";
 import type * as settings from "../settings.js";
 import type * as tags from "../tags.js";
@@ -35,6 +36,7 @@ declare const fullApi: ApiFromModules<{
   kanban: typeof kanban;
   messages: typeof messages;
   milestones: typeof milestones;
+  notes: typeof notes;
   projects: typeof projects;
   settings: typeof settings;
   tags: typeof tags;

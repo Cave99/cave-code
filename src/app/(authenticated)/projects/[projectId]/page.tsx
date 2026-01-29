@@ -39,6 +39,10 @@ export default function ProjectBoardPage({ params }: { params: Promise<{ project
         updateTaskStatus,
         updateTaskPriority,
         removeTask,
+        toggleSubtaskStatus,
+        updateSubtaskTitle,
+        addSubtask,
+        deleteSubtask,
     } = useKanban(projectId as Id<"projects">);
 
     const sensors = useSensors(
@@ -116,10 +120,26 @@ export default function ProjectBoardPage({ params }: { params: Promise<{ project
     }, [updateTaskStatus]);
 
     const handleDeleteTask = useCallback((taskId: any) => {
-        if (confirm('Are you sure you want to delete this task?')) {
-            removeTask(taskId);
-        }
+        removeTask(taskId);
     }, [removeTask]);
+
+    const handleSubtaskToggle = useCallback((subtaskId: any, newStatus: string) => {
+        toggleSubtaskStatus(subtaskId, newStatus as any);
+    }, [toggleSubtaskStatus]);
+
+    const handleSubtaskUpdate = useCallback((subtaskId: any, updates: { title?: string }) => {
+        if (updates.title !== undefined) {
+            updateSubtaskTitle(subtaskId, updates.title);
+        }
+    }, [updateSubtaskTitle]);
+
+    const handleSubtaskAdd = useCallback((parentTaskId: any, title: string) => {
+        addSubtask(parentTaskId, title);
+    }, [addSubtask]);
+
+    const handleSubtaskDelete = useCallback((subtaskId: any) => {
+        deleteSubtask(subtaskId);
+    }, [deleteSubtask]);
 
     if (isLoading || !kanbanData) {
         return (
@@ -132,24 +152,27 @@ export default function ProjectBoardPage({ params }: { params: Promise<{ project
     return (
         <div className="flex flex-col h-full">
             {/* Project Header */}
-            <div className="px-6 py-4 border-b border-border bg-background/50 backdrop-blur-xl">
-                <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-4">
+            <div className="px-4 md:px-6 py-3 md:py-4 border-b border-border bg-background/50 backdrop-blur-xl">
+                <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+                    <div className="flex items-center gap-3">
                         <button
                             onClick={() => router.push('/projects')}
-                            className="p-2 hover:bg-surface-hover rounded-lg transition-colors"
+                            className="p-2 hover:bg-surface-hover rounded-lg transition-colors shrink-0"
                         >
                             <ArrowLeft className="w-5 h-5 text-muted" />
                         </button>
-                        <div>
-                            <h1 className="text-xl font-bold text-foreground">{kanbanData.project?.name}</h1>
+                        <div className="min-w-0">
+                            <h1 className="text-lg md:text-xl font-bold text-foreground truncate">{kanbanData.project?.name}</h1>
                             {kanbanData.project?.description && (
-                                <p className="text-sm text-muted">{kanbanData.project?.description}</p>
+                                <p className="text-xs md:text-sm text-muted truncate hidden md:block">{kanbanData.project?.description}</p>
                             )}
                         </div>
                     </div>
 
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-2 md:gap-3">
+                        <button className="p-2 hover:bg-surface-hover rounded-lg transition-colors md:hidden">
+                            <Users className="w-5 h-5 text-muted" />
+                        </button>
                         {/* View Toggle */}
                         <div className="flex items-center gap-1 p-1 bg-surface/50 rounded-lg">
                             <button
@@ -168,7 +191,7 @@ export default function ProjectBoardPage({ params }: { params: Promise<{ project
                             </button>
                         </div>
 
-                        <button className="p-2 hover:bg-surface-hover rounded-lg transition-colors">
+                        <button className="p-2 hover:bg-surface-hover rounded-lg transition-colors hidden md:flex">
                             <Users className="w-5 h-5 text-muted" />
                         </button>
 
@@ -198,6 +221,10 @@ export default function ProjectBoardPage({ params }: { params: Promise<{ project
                                         tasks={kanbanData.columns[column.id as keyof typeof kanbanData.columns] || []}
                                         onTaskClick={handleTaskClick}
                                         onPriorityChange={handlePriorityChange}
+                                        onSubtaskToggle={handleSubtaskToggle}
+                                        onSubtaskUpdate={handleSubtaskUpdate}
+                                        onSubtaskDelete={handleSubtaskDelete}
+                                        onSubtaskAdd={handleSubtaskAdd}
                                     />
                                 ))}
                             </div>
@@ -226,6 +253,10 @@ export default function ProjectBoardPage({ params }: { params: Promise<{ project
                         onPriorityChange={handlePriorityChange}
                         onStatusChange={handleStatusChange}
                         onDelete={handleDeleteTask}
+                        onSubtaskToggle={handleSubtaskToggle}
+                        onSubtaskUpdate={handleSubtaskUpdate}
+                        onSubtaskAdd={handleSubtaskAdd}
+                        onSubtaskDelete={handleSubtaskDelete}
                     />
                 )}
             </div>

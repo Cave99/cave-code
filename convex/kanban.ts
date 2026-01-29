@@ -70,9 +70,28 @@ export const getKanbanBoard = query({
                 .map(tt => tagById.get(tt.tagId))
                 .filter(Boolean);
 
+            const subtasks = await ctx.db
+                .query("tasks")
+                .withIndex("by_parent", q => q.eq("parentTaskId", task._id))
+                .collect();
+            
+            console.log(`Task ${task._id} has ${subtasks.length} subtasks`);
+
+            const enrichedSubtasks = subtasks.map(st => {
+                const subTagRelations = taskTags.filter(tt => tt.taskId === st._id);
+                const subTagsList = subTagRelations
+                    .map(tt => tagById.get(tt.tagId))
+                    .filter(Boolean);
+                return {
+                    ...st,
+                    tags: subTagsList,
+                };
+            });
+
             const enrichedTask = {
                 ...task,
                 tags: taskTagsList,
+                subtasks: enrichedSubtasks,
             };
 
             if (task.status && columns[task.status as keyof typeof columns]) {

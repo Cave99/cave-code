@@ -74,16 +74,12 @@ export function ChatInput({
 
     return (
         <div className="relative w-full shrink-0">
-            {/* Gradient Fade Mask */}
-            <div className="absolute bottom-full left-0 right-0 h-10 bg-gradient-to-t from-background to-transparent pointer-events-none" />
-
-            <div className="p-4 bg-background/80 backdrop-blur-xl border-t border-border">
+            <div className="p-3 md:p-4 bg-background/80 backdrop-blur-xl border-t border-border">
                 <div className="max-w-3xl mx-auto flex flex-col gap-3">
-                    <div className="flex items-center justify-between px-1 gap-2">
-                        <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center justify-between px-1 gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                             <ModelSelector selectedModel={selectedModel} onSelect={onModelChange} />
 
-                            {/* Reasoning Toggle */}
                             {supportsReasoning && (
                                 <div className="relative">
                                     <button
@@ -95,7 +91,7 @@ export function ChatInput({
                                             }`}
                                     >
                                         <Brain className="w-3.5 h-3.5" />
-                                        <span>{reasoningEffort !== 'none' ? EFFORT_LABELS[reasoningEffort] : 'Think'}</span>
+                                        <span className="hidden sm:inline">{reasoningEffort !== 'none' ? EFFORT_LABELS[reasoningEffort] : 'Think'}</span>
                                         <ChevronDown className={`w-3 h-3 transition-transform ${showReasoningMenu ? 'rotate-180' : ''}`} />
                                     </button>
 
@@ -143,7 +139,6 @@ export function ChatInput({
                                 </div>
                             )}
 
-                            {/* Web Search Toggle */}
                             <div className="relative group">
                                 <button
                                     onClick={() => onWebSearchChange(!webSearchEnabled)}
@@ -154,15 +149,11 @@ export function ChatInput({
                                         }`}
                                 >
                                     <Globe className={`w-3.5 h-3.5 ${webSearchEnabled ? 'animate-pulse' : ''}`} />
-                                    <span>Search</span>
+                                    <span className="hidden sm:inline">Search</span>
                                 </button>
-                                {/* Tooltip */}
-                                <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 px-2 py-1 bg-surface/90 backdrop-blur-xl border border-border rounded text-[10px] text-muted whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
-                                    ~$0.001 per search (Tavily)
-                                </div>
                             </div>
                         </div>
-                        <span className="text-[10px] text-muted hidden sm:block">
+                        <span className="text-[10px] text-muted hidden md:block">
                             Enter to send, Shift + Enter for new line
                         </span>
                     </div>
