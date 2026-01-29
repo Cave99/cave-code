@@ -86,6 +86,14 @@ export const MODELS = [
         supportsReasoning: false
     },
     {
+        id: 'moonshotai/kimi-k2.5',
+        name: 'Kimi K2.5',
+        displayName: 'Kimi K2.5',
+        inputPrice: 0.50,
+        outputPrice: 2.50,
+        supportsReasoning: true
+    },
+    {
         id: 'deepseek/deepseek-v3.2',
         name: 'DeepSeek V3.2',
         displayName: 'DeepSeek V3.2',
@@ -114,7 +122,7 @@ export const MODELS = [
 const MODEL_CATEGORIES = {
     'Recommended': ['anthropic/claude-sonnet-4.5', 'openai/gpt-4o', 'google/gemini-2.5-pro'],
     'Fast & Efficient': ['openai/gpt-oss-120b:exacto', 'google/gemini-3-flash-preview', 'x-ai/grok-code-fast-1'],
-    'Open Source & Free': ['moonshotai/kimi-k2-0905', 'deepseek/deepseek-v3.2', 'xiaomi/mimo-v2-flash:free']
+    'Open Source & Free': ['moonshotai/kimi-k2.5', 'moonshotai/kimi-k2-0905', 'deepseek/deepseek-v3.2', 'xiaomi/mimo-v2-flash:free']
 };
 
 interface ModelSelectorProps {
