@@ -1,6 +1,0 @@
-{
-  "version": 3,
-  "sources": [],
-  "sections": [
-    {"offset": {"line": 28, "column": 0}, "map": {"version":3,"sources":["file:///Users/cave/Documents/Projects/openCode/cave-code/src/components/ConvexClientProvider.tsx"],"sourcesContent":["'use client';\n\nimport { ReactNode } from 'react';\nimport { ConvexReactClient } from 'convex/react';\nimport { ConvexProviderWithClerk } from 'convex/react-clerk';\nimport { useAuth } from '@clerk/nextjs';\n\nconst convex = new ConvexReactClient(process.env.NEXT_PUBLIC_CONVEX_URL!);\n\nexport default function ConvexClientProvider({ children }: { children: ReactNode }) {\n    return (\n        <ConvexProviderWithClerk client={convex} useAuth={useAuth}>\n            {children}\n        </ConvexProviderWithClerk>\n    );\n}\n"],"names":[],"mappings":";;;;;AAGA;AAAA;AACA;AAAA;AACA;AALA;;;;;AAOA,MAAM,SAAS,IAAI,6KAAiB;AAErB,SAAS,qBAAqB,EAAE,QAAQ,EAA2B;IAC9E,qBACI,8OAAC,6MAAuB;QAAC,QAAQ;QAAQ,SAAS,6PAAO;kBACpD;;;;;;AAGb"}}]
-}
