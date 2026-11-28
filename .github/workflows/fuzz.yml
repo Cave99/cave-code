@@ -24,6 +24,8 @@ jobs:
           npm run demo > app.log 2>&1 &
           for i in $(seq 1 60); do curl -sf http://localhost:5173/login > /dev/null && exit 0; sleep 1; done
           cat app.log; exit 1
+      - name: Outcome checks (did the app do the right thing?)
+        run: node bin/fz.js checks --viewport all
       - name: Fuzz (fixed seeds on PRs, fresh seeds nightly; 4 parallel workers, strict)
         run: |
           SEED=1
@@ -33,6 +35,10 @@ jobs:
         run: node bin/fz.js fuzz --steps 50 --seed 1 --runs 8 --workers 4 --viewport mobile --strict
       - name: Fuzz two users on one document (lost updates, convergence)
         run: node bin/fz.js fuzz --steps 30 --seed 1 --runs 8 --workers 4 --collab
+      - name: Fuzz multi-page workflows (follow navigation)
+        run: node bin/fz.js fuzz --steps 40 --seed 1 --runs 8 --workers 4 --navigation follow
+      - name: Package builds and installs
+        run: npm run build && npm pack --dry-run > /dev/null
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

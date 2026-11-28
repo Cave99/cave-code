@@ -29,3 +29,7 @@ export function quote(s: string): string {
 }
 
 export const toLine = (argv: string[]) => argv.map(quote).join(' ');
+
+/** For terminal output only: long args are elided so a 20k-char paste costs ~20 tokens. Files keep full argv. */
+export const displayLine = (argv: string[], max = 60) =>
+  argv.map((a) => (a.length > max ? quote(a.slice(0, 24)) + `…(${a.length} chars)` : quote(a))).join(' ');

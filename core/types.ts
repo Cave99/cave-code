@@ -61,6 +61,26 @@ export interface Macro {
   steps: string[];
   /** Include in the fuzzer's action pool (only macros without args). */
   fuzz?: boolean;
+  /** Log as one action (outcome checks): replay/shrink treat it as indivisible. */
+  atomic?: boolean;
+}
+
+/**
+ * A named outcome check: CLI lines ending in `expect` assertions, run from a fresh
+ * seeded state by `fz checks`, and (with fuzz: true) replayed mid-fuzz from random
+ * states, where a failing `expect` is a shrinkable `outcome` failure.
+ */
+export interface Check {
+  description?: string;
+  steps: string[];
+  /** Document to start from (default fuzz.doc). */
+  doc?: string;
+  /**
+   * Also run it as a fuzz action, from whatever state the fuzzer has reached. Only for
+   * state-independent checks (they set an absolute state, e.g. "set title to X", not
+   * "toggle the task"), since a check's expectations must hold from any starting point.
+   */
+  fuzz?: boolean;
 }
 
 export type ActionKind =
@@ -107,6 +127,18 @@ export interface FuzzOptions {
    * - 'converge': live states must match without a reload (real-time / CRDT apps).
    */
   collab: { expect: 'no-lost-update' | 'converge'; conflict?: string };
+  /**
+   * Targets whose values must survive save + reload (e.g. 'textbox "Title"'): part of the
+   * round-trip invariant alongside editor state, and enough on their own when there is no editor.
+   */
+  persist: string[];
+  /**
+   * When an action navigates elsewhere: 'return' teleports back to the doc under test (focused
+   * fuzzing); 'follow' keeps fuzzing wherever the app went (multi-page workflows), returning
+   * only when the URL matches `returnOn`.
+   */
+  navigation: 'return' | 'follow';
+  returnOn: string;
   /** Viewport presets each fuzz seed runs at (`--viewport name|all` overrides). */
   viewports: string[];
   /** Per-action timeout in ms. A timed-out action is skipped, unless `strict`. */
@@ -134,7 +166,7 @@ export interface LayoutOptions {
 
 /** Opt-in budgets; unset = not checked. Timing budgets should be generous: CI machines vary. */
 export interface PerfBudgets {
-  /** Wall time for one action incl. the page settling. */
+  /** Time for the page to settle after an action's input is dispatched (rendering, timers, requests). */
   actionMs?: number;
   /** Longest main-thread task (PerformanceObserver 'longtask'). */
   longTaskMs?: number;
@@ -160,6 +192,8 @@ export interface FuzzConfig {
   viewports: Record<string, { width: number; height: number }>;
   allowlist: AllowRule[];
   macros: Record<string, Macro>;
+  /** Named outcome checks (see Check). Also callable as commands: `fz <name>`. */
+  checks: Record<string, Check>;
   fuzz: FuzzOptions;
   layout: LayoutOptions;
   perf: PerfBudgets;

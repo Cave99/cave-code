@@ -160,6 +160,18 @@ export function formatItems(items: Item[]): string {
  * appeared (+), disappeared (-) or changed state (~). Keyed by semantic
  * target, not ref, so re-snapshots don't show up as churn.
  */
+/** Structured diff for --json: the same change-only payload as the text form. */
+export function diffData(before: Item[], after: Item[]) {
+  const key = (i: Item) => `${i.container ?? ''}|${i.target}`;
+  const slim = (i: Item) => ({ ref: i.ref, role: i.role, name: i.name, target: i.target, flags: i.flags, ...(i.container ? { container: i.container } : {}), ...(i.desc.tid ? { tid: i.desc.tid } : {}) });
+  const b = new Map(before.map((i) => [key(i), i]));
+  const a = new Map(after.map((i) => [key(i), i]));
+  const added = [...a].filter(([k]) => !b.has(k)).map(([, i]) => slim(i));
+  const removed = [...b].filter(([k]) => !a.has(k)).map(([, i]) => ({ role: i.role, name: i.name, target: i.target }));
+  const changed = [...a].filter(([k, i]) => b.has(k) && JSON.stringify([b.get(k)!.flags, b.get(k)!.text]) !== JSON.stringify([i.flags, i.text])).map(([, i]) => slim(i));
+  return { added, removed, changed, unchanged: after.length - added.length - changed.length };
+}
+
 export function diffItems(before: Item[], after: Item[]): string {
   const key = (i: Item) => `${i.container ?? ''}|${i.target}`;
   const line = (i: Item) => formatLine(i).replace(/^\S+ /, '');

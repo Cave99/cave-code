@@ -8,14 +8,25 @@ import { chromium, type Browser, type BrowserContext, type Page } from 'playwrig
 import type { AdapterCtx, FuzzConfig, JSONValue } from './types.ts';
 import { COMMANDS, GLOBAL_OPTS, commandHelp, helpJSON, helpText } from './spec.ts';
 import { ErrorCollector, formatErrors } from './errors.ts';
-import { diffItems, formatItems, formatTarget, inspect, locate, parseTarget, type Desc, type Item } from './inspect.ts';
+import { diffData, diffItems, formatItems, formatTarget, inspect, locate, parseTarget, type Desc, type Item } from './inspect.ts';
 import { layoutIssues } from './layout.ts';
 import { drainPerf, heapMB, installPerf, overBudget } from './perf.ts';
 import { Faults } from './faults.ts';
 import { installClockJump, installQuiesce, quiesce } from './quiesce.ts';
-import { tokenize, toLine } from './shell.ts';
+import { expectOn } from './expect.ts';
+import { displayLine, tokenize, toLine } from './shell.ts';
 
-export interface Result { ok: boolean; text: string; data?: unknown; errors?: string[]; screenshot?: string }
+export interface Result {
+  ok: boolean;
+  text: string;
+  data?: unknown;
+  errors?: string[];
+  screenshot?: string;
+  /** A failed `expect`: an outcome violation, not an action that couldn't run. */
+  assertion?: boolean;
+  /** The argv that failed (inside a macro: the failing step). */
+  failedArgv?: string[];
+}
 export type Cfg = FuzzConfig & { root: string };
 
 const isRef = (s: string) => /^(f\d+)?e\d+$/.test(s);
@@ -124,6 +135,14 @@ export class Session {
 
   /** Let the page process the event: two animation frames (falls back if the page is navigating). */
   async quiet() {
+    const t0 = Date.now();
+    try { await this.settleAfterInput(); } finally { this.lastQuietMs = Date.now() - t0; }
+  }
+
+  /** Time the page needed to settle after the last action's input was dispatched. */
+  lastQuietMs = 0;
+
+  private async settleAfterInput() {
     const frames = () => this.page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())))).catch(() => {});
     await frames();
     // An action that triggered navigation (Enter on a link, Space on a button) settles once the new document loads.
@@ -201,6 +220,7 @@ export class Session {
         this.lastItems = after;
         this.refs = new Map(after.map((i) => [i.ref, i.desc]));
         r.text += '\n' + diffItems(before, after);
+        r.data = { ...(r.data as object), diff: diffData(before, after) };
       }
       if (v.screenshot && !r.screenshot) r.screenshot = await this.shot();
       return r;
@@ -218,14 +238,18 @@ export class Session {
     const args = m.args ?? [];
     if (pos.length < args.length) throw new Error(`${name} needs ${args.map((a) => `<${a}>`).join(' ')}`);
     const out: string[] = [];
+    // Atomic macros (outcome checks) log as ONE action: replay re-runs the whole check and
+    // shrinking can only keep or drop it, never strip its setup and leave a bare `expect`.
+    const inner = m.atomic ? { ...o, log: false } : o;
     for (const step of m.steps) {
       // Substitute after tokenizing so argument values never need quoting.
       const argvStep = tokenize(step).map((t) => t.replace(/\{(\w+)\}/g, (_, k) => (args.includes(k) ? pos[args.indexOf(k)] : `{${k}}`)));
-      const line = toLine(argvStep);
-      const r = await this.run(argvStep, o);
+      const line = displayLine(argvStep);
+      const r = await this.run(argvStep, inner);
       out.push(`${r.ok ? 'ok' : 'FAIL'} ${line}${r.ok ? '' : ': ' + r.text}`);
-      if (!r.ok) return { ok: false, text: out.join('\n'), errors: r.errors };
+      if (!r.ok) return { ok: false, text: out.join('\n'), errors: r.errors, assertion: r.assertion, failedArgv: m.atomic ? [name, ...pos] : r.failedArgv ?? argvStep };
     }
+    if (m.atomic && o.log !== false) this.log.push([name, ...pos]);
     return { ok: true, text: out.join('\n') };
   }
 
@@ -233,7 +257,9 @@ export class Session {
   private record(argv: string[], o: { log?: boolean }) {
     if (o.log !== false) this.log.push(argv);
     if (argv[0] !== 'fault') this.faults.tick();
-    if (this.actionStart) this.lastActionMs = Date.now() - this.actionStart;
+    // Settle time only: typing 300 characters takes seconds to *dispatch*, which measures
+    // the harness, not the app.
+    if (this.actionStart) this.lastActionMs = this.lastQuietMs;
   }
 
   private notice(r: Result): Result {
@@ -273,8 +299,9 @@ export class Session {
         this.lastItems = items;
         this.refs = new Map(items.map((i) => [i.ref, i.desc]));
         if (v.in) items = items.filter((i) => i.container?.startsWith(String(v.in)));
+        if (v.diff) return { ok: true, text: diffItems(prev, this.lastItems), data: diffData(prev, this.lastItems) };
         const data = items.map(({ ref, role, name, flags, target, container, reachable, desc }) => ({ ref, role, name, tid: desc.tid, flags, target, container, reachable }));
-        return { ok: true, text: v.diff ? diffItems(prev, this.lastItems) : formatItems(items), data };
+        return { ok: true, text: formatItems(items), data };
       }
       case 'layout': {
         if (!v.viewports) {
@@ -421,6 +448,28 @@ export class Session {
         await this.quiet();
         this.record(argvOf('paste', pos, html ? ['--html'] : []), o);
         return this.notice({ ok: true, text: 'ok' });
+      }
+      case 'expect': {
+        if (pos.length < 2) throw new Error('expect <target|url|editor> <assertion>... e.g. expect \'textbox "Title"\' value=Hello');
+        const fail = await expectOn(page, pos[0], pos.slice(1), { timeout: v.timeout ? Number(v.timeout) : undefined, editor: ed });
+        const argv = argvOf('expect', pos, v.timeout ? [`--timeout=${v.timeout}`] : []);
+        if (fail) return { ok: false, text: `FAIL ${fail}`, errors: [fail], assertion: true, failedArgv: argv };
+        this.record(argv, o);
+        return { ok: true, text: 'ok' };
+      }
+      case 'settle': {
+        if (!app.settle) throw new Error('the app adapter has no settle(); nothing to wait for');
+        const t = Date.now();
+        await app.settle(this.ctx);
+        this.record(['settle'], o);
+        return { ok: true, text: `saved (${Date.now() - t}ms)` };
+      }
+      case 'reload': {
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        if (ed) await ed.ready(page).catch(() => {});
+        await this.quiet();
+        this.record(['reload'], o);
+        return this.notice({ ok: true, text: page.url() });
       }
       case 'login': await app.login(this.ctx); this.record(['login'], o); return this.notice({ ok: true, text: 'ok' });
       case 'reset': await app.reset(this.ctx); this.record(['reset'], o); return { ok: true, text: 'ok' };

@@ -3,9 +3,8 @@
 `fz` is a CLI over a persistent browser. Each command takes about 100–200ms and prints a few terse lines.
 Add `--json` for `{ok, command, data, errors, screenshot?}`. Exit code 0 means ok and 1 means failure.
 `fz --help` lists every command; `fz <cmd> --help` gives options and an example.
-
-Setup: start the app (`npm run demo`), then `node bin/fz.js …` (or `npm link` once and use `fz`).
-The daemon starts on the first command. `fz stop` closes your session; `fz stop --all` ends the daemon.
+Setup: start the app (`npm run demo`), then `npx fz …`. The daemon starts on the first command;
+`fz stop` closes your session, `fz stop --all` ends it. `fz config` shows which checks are on and off, and why.
 
 ## Parallel agents: one session each
 `--session <id>` (or `FZ_SESSION=<id>`) gives you your own browser context (cookies, refs, error
@@ -22,14 +21,18 @@ fz --session alice type 'textbox "Title"' ' A'; fz --session bob type 'textbox "
 fz --session bob check            # expect a conflict warning, never silent loss
 ```
 
-## The loop: inspect → act → errors → check
+## The loop: inspect → act → errors → check → expect
 ```sh
 fz login && fz reset && fz seed && fz open-doc welcome   # teleport to a known state (no UI)
 fz inspect                       # what can I touch?
 fz click e18 --diff              # act; print only what appeared/disappeared/changed
 fz errors                        # anything break? ("none" = clean)
 fz check                         # errors + editor schema + layout + perf budgets + open overlays
+fz settle && fz reload && fz expect 'textbox "Title"' value='Q3 plan'   # did it do the RIGHT thing?
 ```
+`check` proves nothing broke; only `expect` proves the outcome. Assertions (they poll up to 2s): `visible`
+`hidden` `checked` `unchecked` `enabled` `disabled` `value=..` `value~=regex` `text=..` `text~=regex` `count=n`, on a
+target, `url`, or `editor` (its text).
 `inspect` output, one element per line:
 ```
 [toolbar "Formatting"]           <- container (dialog, listbox, toolbar, editor...)
@@ -58,8 +61,7 @@ fz paste '<b>x</b>' --html            # real Mod+V from the clipboard
 fz hover 'button "Help"'; fz click-outside
 fz fault offline 3                    # next 3 actions: API offline (also http500 [n], slow <ms> [steps], clear)
 ```
-Faults only hit `fuzz.faultUrls`. Requests broken on purpose are not reported as errors, but the app's
-reaction is (unhandled rejections, a false "Saved", lost edits).
+Faults only hit `fuzz.faultUrls`; the requests themselves aren't errors, but the app's reaction is.
 
 ### Bridge, layout, perf
 - `fz editor-state [--normalized]` · `fz editor-check` · `fz editor-load fixtures/x.json` (setup only).
@@ -68,6 +70,18 @@ reaction is (unhandled rejections, a false "Saved", lost edits).
   No screenshot needed. Use `fz screenshot` only when a human or a vision model must judge looks.
 - `fz perf`: last action ms, long tasks since the last call, CLS, retained heap (MB after GC).
 - `fz viewport mobile` (presets in config, or `390x844`) · `fz layout --viewports` checks every preset in one call.
+
+## Outcome checks (what users care about)
+Name the outcomes that matter in `fuzz.config.ts`. They're CLI lines ending in `expect`, so they run from fresh state
+in parallel, fail with what was actually seen, write a repro, and replay:
+```ts
+checks: { 'title-persists': { description: 'Renamed note keeps its title after reload',
+  steps: [`set-title 'Quarterly plan'`, 'settle', 'reload', `expect 'textbox "Title"' value='Quarterly plan'`], fuzz: true } }
+```
+`fz checks` runs all of them (`fz checks <name>`, `--viewport all`). A check is also a command (`fz title-persists`).
+`fuzz: true` replays it mid-fuzz from random states: a failing `expect` becomes a shrinkable `outcome` failure.
+Use `fuzz: true` only for checks that set an absolute state ("set title to X"), not toggles. A recorded flow that ends
+in `expect` lines is a check in waiting: `fz flow-save`, then move it under `checks`.
 
 ## Exploring flows semantically
 1. Name the flow in user terms ("turn a list item into a table row") and teleport to a fixture that sets it up.
@@ -94,7 +108,10 @@ the harness waits out app timers per step (quiescence), `Date.now()` jumps per s
 are picked by rendezvous hashing. Checked after every step: no new errors, `editor-check`, `layout`, perf
 budgets, and after Escape or an outside click that the overlay is gone and Tab moves focus. At the end (and every
 `roundTripEvery` steps): undo-all → initial state, redo-all → head of history, heap growth, save settles, and
-save → reload → equal. `--strict` also fails actions that time out (a covered or unstable target) instead of skipping them.
+save → reload → equal (editor state **and** `fuzz.persist` fields, e.g. a title). Form fields get hostile input
+(injection, bidi, numbers, 20k-char pastes). An XSS canary fails the run if any payload executes. `--strict` fails
+actions that time out instead of skipping them. `--navigation follow` explores multi-page workflows instead of
+returning to the doc.
 `--collab`: each step one of two users acts on the same doc. At the end both settle and reload, and must see the same
 document (`collab-converge`). A user who edited since their last load must keep their work, or be shown the
 `fuzz.collab.conflict` target (`lost-update`). Use `collab.expect: 'converge'` for real-time apps (live states must match).
@@ -104,13 +121,11 @@ A failure writes `repro/<time>-seed<n>/`, shrinks it with parallel ddmin, and ex
 ## Writing a repro
 A failing `fz fuzz` writes one. To hand-write one from exploration:
 1. Use `fz log` to keep the fewest lines that still show the bug (remove one, re-run, confirm).
-2. Start with teleports (`fz reset`, `fz seed`, `fz login`, `fz open-doc <id>`), then the actions, then the
-   observation (`fz check`, `fz errors`, `fz editor-state --normalized`).
-3. Write expected vs actual, one line each, and attach `fz screenshot`.
+2. Teleports first (`fz reset`, `fz seed`, `fz login`, `fz open-doc <id>`), then the actions, then an `fz expect`
+   that states the correct outcome, so the repro fails on its own. Attach `fz screenshot`.
 
-A repro dir holds `invariant.txt`, `actions.sh`/`.json`, `shrunk.sh`/`.json`, `failure.png`, `shrunk-failure.png`,
-`state-before.json`, `state-after.json`, `errors.json` and `meta.json`. `fz replay <dir>` re-runs the shrunk
-log (`--full` for everything). It prints `REPRODUCED` and exits 1, or `NOT REPRODUCED` and exits 0 once fixed.
+A repro dir holds the full and shrunk logs (`.sh`/`.json`), `invariant.txt`, screenshots, state before/after and errors.
+`fz replay <dir>` re-runs it: `REPRODUCED` (exit 1), or `NOT REPRODUCED` (exit 0) once fixed.
 
 ## Attaching to a PR
 `repro/` is gitignored, so copy the PNG you need (or upload it in the GitHub UI):
@@ -126,9 +141,9 @@ fz check   # expect: no open overlays
 **Screenshot:** ![failure](docs/bugs/block-type-escape.png)
 **Verify fix:** `fz replay repro/<dir>` → NOT REPRODUCED
 ````
-When CI's fuzz job fails it uploads `repro/` as an artifact. Link to that rather than re-running.
+(CI uploads `repro/` as an artifact on failure: link it.)
 
 ## Rules
 - Real events only: click, hover, press, type, paste. The bridge is for reads, fixtures and validation.
-- If something can't be targeted by role+name, add a `data-testid` in the app and note it. Never use selectors.
-- Expected noise goes in `allowlist` (or `layout.allow`) in `fuzz.config.ts` with a `reason`. Never silence a real error.
+- Can't target it by role+name? Add a `data-testid` in the app. Never use selectors.
+- Expected noise goes in `allowlist`/`layout.allow` with a `reason`. Never silence a real error.

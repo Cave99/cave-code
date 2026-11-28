@@ -6,6 +6,7 @@ import type { PageError } from './errors.ts';
 import { inspect, locate, parseTarget, type Item } from './inspect.ts';
 import { Rng, pickStable } from './rng.ts';
 import { argvOf, resolveViewport, type Cfg, type Session } from './session.ts';
+import { displayLine } from './shell.ts';
 import { drainPerf, heapMB, overBudget } from './perf.ts';
 import { clockJump } from './quiesce.ts';
 
@@ -27,8 +28,18 @@ const SELECT = ['left', 'right', 'up', 'down', 'word-left', 'word-right', 'home'
 const WORDS = ['hello', 'world', 'Lorem ipsum', 'x', '42', 'foo bar'];
 const TRIGGERS = ['/', '- ', '1. ', '# ', '> ', '[ ] ', '```', '**b** ', '`c` ', '---'];
 const UNICODE = ['👍🏽', 'שלום', 'é', '漢字', '​', 'Ω'];
+/**
+ * Hostile field input: injection payloads (the XSS ones set a canary the runner checks), bidi
+ * and combining Unicode, numeric edge cases, whitespace-only, and long text.
+ */
+export const BAD_INPUTS = [
+  `<img src=x onerror="window.__fzXss='img'">`, `"><svg onload="window.__fzXss='svg'">`, `javascript:window.__fzXss='js'`,
+  "'; DROP TABLE notes; --", '{{7*7}} ${7*7} %s%n', '\u202Eevil\u202C', 'Z\u0337\u0322a\u0334l\u0336g\u0337o', '👩‍👩‍👧‍👦',
+  '   ', '-1', '1e309', 'NaN', '9007199254740993', 'x'.repeat(300), 'line\nbreak',
+];
 const PASTES: [string, boolean][] = [
   ['pasted text', false], ['line one\nline two', false], ['<b>bold</b> paste', true],
+  ['y'.repeat(20000), false], [`<img src=x onerror="window.__fzXss='paste'">`, true], [`<a href="javascript:window.__fzXss='href'">link</a>`, true],
   ['<table><tr><td>a</td><td>b</td></tr><tr><td>c</td><td>d</td></tr></table>', true],
   ['<ul><li>one</li><li>two</li></ul>', true], ['<h1>Head</h1><p>para</p>', true], ['<p>a</p><p></p><p>b</p>', true],
 ];
@@ -37,7 +48,15 @@ export const setupArgv = (doc: string) => [['reset'], ['seed'], ['login'], ['ope
 /** A second user on shared data: no reset/seed (that would wipe the first user's state). */
 export const joinArgv = (doc: string) => [['login'], ['open-doc', doc]];
 
-export interface RunOpts { doc: string; actions?: string[][]; gen?: { rng: Rng; steps: number }; strict?: boolean; viewport?: string }
+export interface RunOpts {
+  doc: string;
+  actions?: string[][];
+  gen?: { rng: Rng; steps: number };
+  strict?: boolean;
+  viewport?: string;
+  /** Override fuzz.navigation; outcome checks are scripts and always 'follow'. */
+  navigation?: 'return' | 'follow';
+}
 /** Anything that can execute a run: a single-session Runner or a CollabRunner. */
 export interface RunLike { run(opts: RunOpts): Promise<RunOutcome> }
 
@@ -72,14 +91,42 @@ export class Runner {
   navSeen = 0;
   doc = '';
   heapStart: number | null = null;
+  navigation: 'return' | 'follow' = 'return';
   /** URL of the document under test, captured after setup. */
   docURL = '';
   constructor(s: Session) { this.s = s; this.cfg = s.cfg; }
 
-  private ed() { return this.cfg.editor; }
+  /** False on pages without the editor (navigation: 'follow'): editor invariants pause there. */
+  editorOn = true;
+  /** Full persisted snapshot at the start of the current segment (setup, reload, navigation). */
+  segSnap: JSONValue = null;
+  private ed() { return this.editorOn ? this.cfg.editor : undefined; }
   async state(): Promise<JSONValue> {
     const e = this.ed();
     return e ? e.normalize(await e.getState(this.s.page)) : null;
+  }
+
+  /** Values of fuzz.persist targets (null when absent on this page). */
+  async fields(): Promise<Record<string, string | null>> {
+    const out: Record<string, string | null> = {};
+    for (const t of this.cfg.fuzz.persist) {
+      const d = parseTarget(t);
+      const loc = d ? locate(this.s.page, d) : null;
+      out[t] = loc && (await loc.count().catch(() => 0))
+        ? await loc.inputValue({ timeout: 300 }).catch(async () => ((await loc.textContent().catch(() => null)) ?? '').trim())
+        : null;
+    }
+    return out;
+  }
+
+  /** Everything that must survive save + reload: editor state and persisted fields. */
+  async snap(): Promise<JSONValue> {
+    return { editor: await this.state(), fields: await this.fields() } as JSONValue;
+  }
+
+  async xss(): Promise<Failure | null> {
+    const hit = await this.s.page.evaluate(() => (window as unknown as { __fzXss?: string }).__fzXss).catch(() => undefined);
+    return hit ? { invariant: 'xss', message: `injected markup executed script (payload "${hit}"): user input reaches the DOM unescaped`, step: 0 } : null;
   }
 
   async setup(doc: string, join = false): Promise<string[][]> {
@@ -93,7 +140,9 @@ export class Runner {
     this.s.errors.drain();
     await drainPerf(this.s.page);
     this.docURL = this.s.page.url();
+    this.editorOn = !!this.cfg.editor;
     this.baseline = await this.state();
+    this.segSnap = await this.snap();
     this.navSeen = this.s.navigations;
     this.heapStart = this.cfg.perf.heapGrowthMB ? await heapMB(this.s.page) : null;
     return steps;
@@ -131,9 +180,13 @@ export class Runner {
         return hs.length ? ['hover', pickStable(rng, hs, (i) => i.target).target] : ['press', 'Tab'];
       }
       case 'type': {
-        const fields = items.filter((i) => i.role === 'textbox' || i.role === 'searchbox');
-        const text = genText(rng);
-        return argvOf('type', fields.length && rng.chance(0.3) ? [pickStable(rng, fields, (i) => i.target).target, text] : [text]);
+        // Form fields (not the editor) also get hostile input: injection, bidi, numbers, long text.
+        const fields = items.filter((i) => ['textbox', 'searchbox', 'combobox', 'spinbutton'].includes(i.role));
+        if (fields.length && rng.chance(0.3)) {
+          const f = pickStable(rng, fields, (i) => i.target);
+          return argvOf('type', [f.target, rng.chance(0.5) ? rng.pick(BAD_INPUTS) : genText(rng)]);
+        }
+        return argvOf('type', [genText(rng)]);
       }
       case 'press': return ['press', rng.pick(KEYS)];
       case 'select': return ['select', rng.pick(SELECT), String(1 + rng.int(5))];
@@ -159,6 +212,8 @@ export class Runner {
     if (es.length) return { invariant: 'no-errors', message: es.map((e) => `${e.kind}: ${e.message}`).join('; '), step: 0 };
     // Any main-frame navigation (even a same-URL reload) starts a new undo segment.
     if (this.s.navigations !== this.navSeen) await this.afterNavigation();
+    const x = await this.xss();
+    if (x) return x;
     const ed = this.ed();
     if (ed) {
       const v = await ed.validate(this.s.page).catch((e) => ({ ok: false, errors: [`validate threw: ${e.message}`] }));
@@ -188,12 +243,16 @@ export class Runner {
    * so replays stay faithful, then start a fresh undo segment.
    */
   async afterNavigation() {
-    const ed = this.ed();
+    const ed = this.cfg.editor;
     const has = async () => !ed || (await Promise.race([ed.ready(this.s.page).then(() => true, () => false), new Promise<boolean>((r) => setTimeout(() => r(false), 2000))]));
     // Keyboard can follow links the avoid-list keeps the mouse off (Tab to a link, Enter):
     // leaving the document under test is as bad as losing the editor.
     const samePath = () => { try { return new URL(this.s.page.url()).pathname === new URL(this.docURL).pathname; } catch { return false; } };
-    if (!samePath() || !(await has())) {
+    if (this.navigation === 'follow' && !new RegExp(this.cfg.fuzz.returnOn).test(this.s.page.url())) {
+      // Multi-page workflows: keep fuzzing wherever the app went; editor checks pause off-editor pages.
+      this.editorOn = await has();
+    } else if (!samePath() || !(await has())) {
+      this.editorOn = !!ed;
       this.s.faults.clear();
       // Not logged: replay re-derives the same recovery through this code path.
       let r = await this.s.run(['open-doc', this.doc], { log: false });
@@ -239,6 +298,7 @@ export class Runner {
   async rebaseline() {
     if (this.ed()) await this.ed()!.ready(this.s.page).catch(() => {});
     this.baseline = await this.state();
+    this.segSnap = await this.snap();
     if (this.cfg.perf.heapGrowthMB) this.heapStart = await heapMB(this.s.page);
   }
 
@@ -301,7 +361,8 @@ export class Runner {
   async roundTrip(): Promise<Failure | null> {
     const ed = this.ed();
     const app = this.cfg.app;
-    if (!ed || !app.settle) return null;
+    // Needs a way to know saves landed, and something to compare (editor state or persisted fields).
+    if (!app.settle || (!ed && !this.cfg.fuzz.persist.length)) return null;
     // Faults end before persistence is judged: the app must recover (retry) on its own.
     this.s.faults.clear();
     const late = this.errorCheck('late (after the last step)');
@@ -316,16 +377,17 @@ export class Runner {
     }
     const settleMs = Date.now() - t;
     if (this.cfg.perf.settleMs && settleMs > this.cfg.perf.settleMs) return { invariant: 'perf-settle', message: `save took ${settleMs}ms to settle > ${this.cfg.perf.settleMs}ms budget`, step: 0 };
-    const before = await this.state();
+    const before = await this.snap();
     const pre = this.errorCheck('before reload');
     if (pre) return pre;
     await this.s.page.reload({ waitUntil: 'domcontentloaded' });
-    await ed.ready(this.s.page);
+    if (ed) await ed.ready(this.s.page);
     await this.s.quiet();
-    const after = await this.state();
-    const post = this.errorCheck('after reload');
+    const after = await this.snap();
+    const post = this.errorCheck('after reload') ?? (await this.xss());
     if (post) return post;
-    this.baseline = after;
+    this.baseline = (after as { editor: JSONValue }).editor;
+    this.segSnap = after;
     this.navSeen = this.s.navigations;
     if (!eq(before, after)) return { invariant: 'round-trip', message: `state changed across save+reload: ${diff(before, after)}`, step: 0 };
     return null;
@@ -337,6 +399,7 @@ export class Runner {
    */
   async run(opts: RunOpts): Promise<RunOutcome> {
     const strict = opts.strict ?? this.cfg.fuzz.strict;
+    this.navigation = opts.navigation ?? this.cfg.fuzz.navigation;
     const t0 = Date.now();
     if (opts.viewport) this.s.viewport = resolveViewport(this.cfg, opts.viewport);
     const setup = await this.setup(opts.doc);
@@ -363,12 +426,18 @@ export class Runner {
       const overlaysBefore = isDismiss(argv) ? await this.overlays() : [];
       const logLen = this.s.log.length;
       const r = await this.s.run(argv, { timeout: this.cfg.fuzz.actionTimeout });
+      if (!r.ok && r.assertion) {
+        // A failed `expect` (directly, or inside a check/macro): the app produced the wrong outcome.
+        out.actions.push(...this.s.log.slice(logLen), r.failedArgv ?? argv);
+        await fail({ invariant: 'outcome', message: `${displayLine(r.failedArgv ?? argv)}: ${r.errors?.[0] ?? r.text}`, step: out.actions.length }, before);
+        break;
+      }
       if (!r.ok) {
         // Fast-fail errors (missing/disabled target) are always skips; real actionability
         // timeouts (covered, never stable) become failures in strict mode.
         if (strict && /Timeout \d+ms exceeded/.test(r.text)) {
           out.actions.push(argv); // the repro must replay the action that could not be performed
-          await fail({ invariant: 'actionability', message: `${argv.join(' ')}: ${r.text.replace(/^error: /, '')}`, step: out.actions.length }, before);
+          await fail({ invariant: 'actionability', message: `${displayLine(argv)}: ${r.text.replace(/^error: /, '')}`, step: out.actions.length }, before);
           break;
         }
         out.skipped.push({ step: i + 1, argv, reason: r.text });
@@ -459,7 +528,7 @@ export async function ddmin<T>(items: T[], fails: (cand: T[]) => Promise<boolean
 }
 
 /** Shrink a failing action log with a pool of runners (one per worker); keeps the same failing invariant. */
-export async function shrink(runners: RunLike[], doc: string, actions: string[][], invariant: string, budget: { maxRuns: number; maxSeconds: number }, onProgress?: (n: number, len: number) => void, strict?: boolean, viewport?: string) {
+export async function shrink(runners: RunLike[], doc: string, actions: string[][], invariant: string, budget: { maxRuns: number; maxSeconds: number }, onProgress?: (n: number, len: number) => void, strict?: boolean, viewport?: string, navigation?: 'return' | 'follow') {
   const deadline = Date.now() + budget.maxSeconds * 1000;
   let runs = 0;
   let last: { len: number; o: RunOutcome } | null = null;
@@ -472,7 +541,7 @@ export async function shrink(runners: RunLike[], doc: string, actions: string[][
     runs++;
     const r = await acquire();
     try {
-      const o = await r.run({ doc, actions: cand, strict, viewport });
+      const o = await r.run({ doc, actions: cand, strict, viewport, navigation });
       onProgress?.(runs, cand.length);
       const ok = o.failure?.invariant === invariant;
       if (ok && (!last || cand.length <= last.len)) last = { len: cand.length, o };

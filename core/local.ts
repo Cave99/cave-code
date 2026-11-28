@@ -8,7 +8,7 @@ import { Session, launch, resolveViewport, type Result, type Cfg } from './sessi
 import { Runner, shrink, type RunLike, type RunOutcome } from './fuzz.ts';
 import { CollabRunner } from './collab.ts';
 import { Rng } from './rng.ts';
-import { toLine } from './shell.ts';
+import { displayLine, tokenize, toLine } from './shell.ts';
 import { formatErrors } from './errors.ts';
 
 const rel = (p: string) => path.relative(process.cwd(), p) || '.';
@@ -60,9 +60,8 @@ function summary(o: RunOutcome): string {
  * Collab workers are two sessions (users a and b) sharing one tenant.
  */
 async function pool(cfg: Cfg, n: number, tag: string, collab = false): Promise<{ runners: RunLike[]; close: () => Promise<void> }> {
-  if (n > 1 && !cfg.app.isolated && !cfg.fuzz.workerBaseURLs?.length) {
-    throw new Error(`--workers ${n} needs isolated backend state: set isolated: true on the app adapter (tenant-scoped login/seed/reset), or fuzz.workerBaseURLs (one app instance per worker)`);
-  }
+  const err = workerIsolationError(cfg, n);
+  if (err) throw new Error(err);
   const browser = await launch(cfg.headless);
   const urls = cfg.fuzz.workerBaseURLs;
   const runners: RunLike[] = [];
@@ -76,7 +75,11 @@ async function pool(cfg: Cfg, n: number, tag: string, collab = false): Promise<{
 }
 
 async function fuzz(cfg: Cfg, args: string[]): Promise<Result> {
-  const { values: v } = parseArgs({ args, options: { steps: { type: 'string' }, seed: { type: 'string' }, doc: { type: 'string' }, 'no-shrink': { type: 'boolean' }, runs: { type: 'string' }, workers: { type: 'string' }, strict: { type: 'boolean' }, viewport: { type: 'string' }, collab: { type: 'boolean' }, json: { type: 'boolean' } }, strict: true });
+  const { values: v } = parseArgs({ args, options: { steps: { type: 'string' }, seed: { type: 'string' }, doc: { type: 'string' }, 'no-shrink': { type: 'boolean' }, runs: { type: 'string' }, workers: { type: 'string' }, strict: { type: 'boolean' }, viewport: { type: 'string' }, collab: { type: 'boolean' }, navigation: { type: 'string' }, json: { type: 'boolean' } }, strict: true });
+  const navigation = (v.navigation ?? cfg.fuzz.navigation) as 'return' | 'follow';
+  if (navigation !== 'return' && navigation !== 'follow') throw new Error('--navigation return|follow');
+  // Following navigation means exploring the whole app: the avoid-list's link/nav entries no longer apply.
+  if (navigation === 'follow' && v.navigation) cfg.fuzz.avoid = cfg.fuzz.avoid.filter((a) => !/^(link|button "New note")$/.test(a) && !/^link\b/.test(a));
   const steps = Number(v.steps ?? cfg.fuzz.steps);
   const seed0 = Number(v.seed ?? cfg.fuzz.seed);
   const runs = Number(v.runs ?? 1);
@@ -89,7 +92,7 @@ async function fuzz(cfg: Cfg, args: string[]): Promise<Result> {
   const jobs = Array.from({ length: runs }, (_, k) => vps.map((vp) => ({ seed: seed0 + k, vp }))).flat();
   const workers = Math.max(1, Math.min(Number(v.workers ?? cfg.fuzz.workers), jobs.length > 1 ? jobs.length : 8));
   const { runners, close } = await pool(cfg, workers, collab ? 'collab' : 'fuzz', collab);
-  const lines: string[] = [];
+  const lines: string[] = [coverageLine(cfg)];
   const t0 = Date.now();
   const tag = (seed: number, vp: string) => `${seed}${vp === 'desktop' ? '' : `-${vp}`}${collab ? '-collab' : ''}`;
   try {
@@ -101,7 +104,7 @@ async function fuzz(cfg: Cfg, args: string[]): Promise<Result> {
         const k = next++;
         if (k > firstFail) break;
         const { seed, vp } = jobs[k];
-        const o = await r.run({ doc, gen: { rng: new Rng(seed), steps }, strict, viewport: vp });
+        const o = await r.run({ doc, gen: { rng: new Rng(seed), steps }, strict, viewport: vp, navigation });
         results.set(k, o);
         if (o.failure) firstFail = Math.min(firstFail, k);
       }
@@ -114,20 +117,20 @@ async function fuzz(cfg: Cfg, args: string[]): Promise<Result> {
       const head = `seed=${seed} viewport=${vp}${collab ? ' collab' : ''} steps=${steps} actions=${o.actions.length} skipped=${o.skipped.length} ${o.ms}ms log=${rel(logFile)}`;
       if (!o.failure) { lines.push(`ok ${head}`); continue; }
       lines.push(summary(o), head);
-      const meta = { seed, doc, viewport: vp, collab, stepBudget: steps, baseURL: cfg.baseURL, strict };
+      const meta = { seed, doc, viewport: vp, collab, navigation, avoid: cfg.fuzz.avoid, stepBudget: steps, baseURL: cfg.baseURL, strict };
       const dir = writeRepro(cfg, meta, o);
       lines.push(`repro: ${rel(dir)}`);
       let shrunk = o.actions;
       if (!v['no-shrink']) {
         const t = Date.now();
-        const r = await shrink(runners, doc, o.actions, o.failure.invariant, cfg.fuzz.shrink, (n, len) => { if (process.stderr.isTTY) process.stderr.write(`\rshrink run ${n}: ${len} actions   `); }, strict, vp);
+        const r = await shrink(runners, doc, o.actions, o.failure.invariant, cfg.fuzz.shrink, (n, len) => { if (process.stderr.isTTY) process.stderr.write(`\rshrink run ${n}: ${len} actions   `); }, strict, vp, navigation);
         if (process.stderr.isTTY) process.stderr.write('\n');
         shrunk = r.actions;
         fs.writeFileSync(path.join(dir, 'shrunk.json'), JSON.stringify({ doc, setup: o.setup, actions: shrunk }, null, 2));
         fs.writeFileSync(path.join(dir, 'shrunk.sh'), scriptOf(o.setup, shrunk, o.failure.invariant, vp));
         if (r.outcome?.screenshot) fs.writeFileSync(path.join(dir, 'shrunk-failure.png'), r.outcome.screenshot);
         if (r.outcome?.failure) fs.writeFileSync(path.join(dir, 'shrunk-invariant.txt'), `${r.outcome.failure.invariant} at step ${r.outcome.failure.step}\n${r.outcome.failure.message}\n`);
-        lines.push(`shrunk ${o.actions.length} -> ${shrunk.length} actions in ${r.runs} runs x${runners.length} workers (${Math.round((Date.now() - t) / 1000)}s):`, ...shrunk.map((a) => `  fz ${toLine(a)}`));
+        lines.push(`shrunk ${o.actions.length} -> ${shrunk.length} actions in ${r.runs} runs x${runners.length} workers (${Math.round((Date.now() - t) / 1000)}s):`, ...shrunk.map((a) => `  fz ${displayLine(a)}`));
       }
       lines.push(`replay: fz replay ${rel(dir)}`);
       return { ok: false, text: lines.join('\n'), data: { seed, viewport: vp, collab, failure: o.failure, repro: rel(dir), actions: o.actions.map(toLine), shrunk: shrunk.map(toLine), skipped: o.skipped }, errors: [summary(o)], screenshot: rel(path.join(dir, 'failure.png')) };
@@ -148,7 +151,7 @@ async function replay(cfg: Cfg, args: string[]): Promise<Result> {
   const meta = JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8'));
   const { runners, close } = await pool(cfg, 1, 'replay', !!meta.collab);
   try {
-    const o = await runners[0].run({ doc: rec.doc, actions: rec.actions, strict: !!v.strict || !!meta.strict, viewport: meta.viewport });
+    const o = await runners[0].run({ doc: rec.doc, actions: rec.actions, strict: !!v.strict || !!meta.strict, viewport: meta.viewport, navigation: meta.navigation });
     const expected = meta.failure.invariant;
     if (!o.failure) return { ok: true, text: `NOT REPRODUCED (${file}, ${rec.actions.length} actions): expected ${expected}; looks fixed`, data: { reproduced: false } };
     const same = o.failure.invariant === expected;
@@ -185,9 +188,58 @@ function checkProd(cfg: Cfg): Result {
     : { ok: true, text: `ok: ${pc.forbid.join(', ')} absent from ${rel(out)}`, data: { hits: [] } };
 }
 
+/** Run named outcome checks from fresh seeded state, in parallel; repro + shrink failures. */
+async function checks(cfg: Cfg, args: string[]): Promise<Result> {
+  const { values: v, positionals } = parseArgs({ args, options: { workers: { type: 'string' }, viewport: { type: 'string' }, 'no-shrink': { type: 'boolean' }, json: { type: 'boolean' } }, allowPositionals: true, strict: true });
+  const all = Object.keys(cfg.checks);
+  if (!all.length) return { ok: false, text: 'no checks defined: add `checks` to fuzz.config.ts (see FUZZING.md, "Outcome checks")', errors: ['no checks'] };
+  const names = positionals.length ? positionals : all;
+  for (const n of names) if (!cfg.checks[n]) return { ok: false, text: `unknown check ${n}; defined: ${all.join(', ')}`, errors: [`unknown check ${n}`] };
+  const vps = v.viewport === 'all' ? Object.keys(cfg.viewports) : v.viewport ? [String(v.viewport)] : ['desktop'];
+  const jobs = names.flatMap((n) => vps.map((vp) => ({ n, vp })));
+  const workers = Math.max(1, Math.min(Number(v.workers ?? cfg.fuzz.workers), jobs.length));
+  const { runners, close } = await pool(cfg, workers, 'checks');
+  const results: { k: number; o: RunOutcome }[] = [];
+  try {
+    let next = 0;
+    await Promise.all(runners.map(async (r) => {
+      while (next < jobs.length) {
+        const k = next++;
+        const c = cfg.checks[jobs[k].n];
+        results.push({ k, o: await r.run({ doc: c.doc ?? cfg.fuzz.doc, actions: [[jobs[k].n]], viewport: jobs[k].vp, navigation: 'follow' }) });
+      }
+    }));
+    results.sort((a, b) => a.k - b.k);
+    const lines: string[] = [];
+    let failed = 0;
+    for (const { k, o } of results) {
+      const { n, vp } = jobs[k];
+      const label = `${n}${vps.length > 1 ? ` [${vp}]` : ''}`;
+      if (o.skipped.length && !o.failure) { failed++; lines.push(`FAIL ${label}: a step could not run: ${displayLine(o.skipped[0].argv)} (${o.skipped[0].reason})`); continue; }
+      if (!o.failure) { lines.push(`ok ${label} (${o.actions.length} steps, ${o.ms}ms)`); continue; }
+      failed++;
+      const c = cfg.checks[n];
+      const doc = c.doc ?? cfg.fuzz.doc;
+      const dir = writeRepro(cfg, { seed: `check-${n}`, check: n, doc, viewport: vp, navigation: 'follow', baseURL: cfg.baseURL }, o);
+      lines.push(`FAIL ${label}: ${o.failure.invariant}: ${o.failure.message}`, `  repro: ${rel(dir)}  (fz replay ${rel(dir)})`);
+      if (!v['no-shrink'] && o.actions.length > 1) {
+        const r = await shrink(runners, doc, o.actions, o.failure.invariant, cfg.fuzz.shrink, undefined, false, vp, 'follow');
+        fs.writeFileSync(path.join(dir, 'shrunk.json'), JSON.stringify({ doc, setup: o.setup, actions: r.actions }, null, 2));
+        fs.writeFileSync(path.join(dir, 'shrunk.sh'), scriptOf(o.setup, r.actions, o.failure.invariant, vp));
+        if (r.actions.length < o.actions.length) lines.push(`  shrunk ${o.actions.length} -> ${r.actions.length}: ${r.actions.map((a) => displayLine(a)).join(' ; ')}`);
+      }
+    }
+    lines.push(`${results.length - failed}/${results.length} checks passed`);
+    return { ok: failed === 0, text: lines.join('\n'), data: results.map(({ k, o }) => ({ check: jobs[k].n, viewport: jobs[k].vp, ok: !o.failure && !o.skipped.length, failure: o.failure ?? null, skipped: o.skipped })), errors: failed ? [`${failed} check(s) failed`] : [] };
+  } finally {
+    await close();
+  }
+}
+
 export async function runLocal(name: string, args: string[], configFile: string): Promise<Result> {
   const cfg = await loadConfig(configFile);
   try {
+    if (name === 'checks') return await checks(cfg, args);
     if (name === 'fuzz') return await fuzz(cfg, args);
     if (name === 'replay') return await replay(cfg, args);
     if (name === 'check-prod') return checkProd(cfg);
@@ -196,3 +248,38 @@ export async function runLocal(name: string, args: string[], configFile: string)
   }
   return { ok: false, text: `unknown local command ${name}`, errors: [name] };
 }
+
+/** Sharing one non-isolated backend between workers lets them reset each other's data. */
+export function workerIsolationError(cfg: Pick<Cfg, 'app' | 'fuzz'>, n: number): string | null {
+  const nURLs = cfg.fuzz.workerBaseURLs?.length ?? 0;
+  if (n <= 1 || cfg.app.isolated || nURLs >= n) return null;
+  return nURLs
+    ? `--workers ${n} but only ${nURLs} fuzz.workerBaseURLs and the app adapter is not isolated: workers would share (and reset) one backend. Add URLs, lower --workers, or make the adapter tenant-isolated.`
+    : `--workers ${n} needs isolated backend state: set isolated: true on the app adapter (tenant-scoped login/seed/reset), or fuzz.workerBaseURLs (one app instance per worker)`;
+}
+
+/** What a green run actually covers, and what is switched off and why. */
+export function coverage(cfg: Cfg): { on: string[]; off: string[] } {
+  const on: string[] = ['no-errors', 'xss-canary', 'overlay-hygiene'];
+  const off: string[] = [];
+  const ed = !!cfg.editor;
+  (ed ? on : off).push(ed ? 'editor-check' : 'editor-check, undo/redo (no editor adapter)');
+  if (ed) on.push('undo/redo');
+  if (cfg.layout.checks.length) on.push(`layout(${cfg.layout.checks.length})`); else off.push('layout (layout.checks empty)');
+  const persisted = [ed ? 'editor' : '', ...cfg.fuzz.persist].filter(Boolean);
+  if (!cfg.app.settle) off.push('round-trip (app adapter has no settle())');
+  else if (!persisted.length) off.push('round-trip (no editor adapter and no fuzz.persist targets: saves are never compared)');
+  else on.push(`round-trip(${persisted.join(', ')})`);
+  const perf = Object.entries(cfg.perf).filter(([, v]) => v !== undefined).map(([k]) => k);
+  if (perf.length) on.push(`perf(${perf.join(',')})`); else off.push('perf (no budgets)');
+  const checks = Object.entries(cfg.checks);
+  if (checks.length) on.push(`outcome checks: ${checks.length} (${checks.filter(([, c]) => c.fuzz).length} in fuzz pool)`);
+  else off.push('outcome checks (none defined: green means "nothing crashed", not "right result")');
+  if (cfg.fuzz.weights.fault) on.push('fault-injection'); else off.push('fault-injection (weights.fault = 0)');
+  return { on, off };
+}
+
+export const coverageLine = (cfg: Cfg) => {
+  const c = coverage(cfg);
+  return `checks: ${c.on.join(', ')}${c.off.length ? `\noff: ${c.off.join('; ')}` : ''}`;
+};

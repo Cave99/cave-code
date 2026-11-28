@@ -9,7 +9,9 @@ header { display: flex; gap: 12px; align-items: center; } header input { font-si
 .status { color: #595959; font-size: 12px; }
 [role=toolbar] { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0; }
 [role=toolbar] button[aria-pressed=true] { background: #dde; }
-.editor .ProseMirror { min-height: 300px; outline: 1px solid #eee; padding: 8px; }
+.editor .ProseMirror { min-height: 300px; outline: 1px solid #eee; padding: 8px; overflow-wrap: anywhere; }
+/* Unbroken long strings must wrap, not stretch the page (found by fz: a 20k-char paste made it 168958px wide). */
+nav a, header input { overflow-wrap: anywhere; }
 .editor table { border-collapse: collapse; } .editor td, .editor th { border: 1px solid #bbb; padding: 4px 8px; min-width: 60px; }
 .editor ul[data-type=taskList] { list-style: none; padding-left: 4px; } .editor ul[data-type=taskList] li { display: flex; gap: 6px; }
 .popover { position: fixed; z-index: 10; list-style: none; margin: 0; padding: 4px; background: #fff; border: 1px solid #aaa; box-shadow: 0 2px 8px #0002; }

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Stack-agnostic UI fuzzing harness: a token-cheap CLI for agents plus a seeded mechanical fuzzer.",
+  "description": "Stack-agnostic UI fuzzing harness: a token-cheap CLI for agents plus a seeded, parallel fuzzer with outcome checks.",
   "bin": {
     "fz": "bin/fz.js"
   },
@@ -16,10 +16,12 @@
     "fuzz": "node bin/fz.js fuzz",
     "check:prod": "node bin/fz.js check-prod",
     "typecheck": "tsc --noEmit",
-    "test": "node --test --disable-warning=ExperimentalWarning tests/*.test.ts"
+    "test": "node --test --disable-warning=ExperimentalWarning tests/*.test.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "prepare": "tsc -p tsconfig.build.json"
   },
   "engines": {
-    "node": ">=22.18"
+    "node": ">=22.6"
   },
   "dependencies": {
     "playwright": "1.63.0"
@@ -27,5 +29,17 @@
   "devDependencies": {
     "@types/node": "^22.10.0",
     "typescript": "^5.9.3"
-  }
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "bin",
+    "README.md",
+    "FUZZING.md"
+  ]
 }

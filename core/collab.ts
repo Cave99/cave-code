@@ -65,6 +65,11 @@ export class CollabRunner implements RunLike {
       const res = await x.s.run(argv, { timeout: cfg.fuzz.actionTimeout });
       // The idle user's page keeps running (autosave timers, retries): settle it too.
       await other.s.quiet();
+      if (!res.ok && res.assertion) {
+        out.actions.push(...x.s.log.slice(logLen).map((l) => [`@${who}`, ...l]), [`@${who}`, ...(res.failedArgv ?? argv)]);
+        await fail({ invariant: 'outcome', message: `${(res.failedArgv ?? argv).join(' ')}: ${res.errors?.[0] ?? res.text}`, step: out.actions.length }, who, before);
+        break;
+      }
       if (!res.ok) {
         if ((opts.strict ?? cfg.fuzz.strict) && /Timeout \d+ms exceeded/.test(res.text)) {
           out.actions.push([`@${who}`, ...argv]);
@@ -114,7 +119,7 @@ export class CollabRunner implements RunLike {
         if (r === 'conflict' || (r instanceof Error && (await this.conflictShown(who)))) conflict = true;
         else if (r instanceof Error) return { failure: { invariant: 'settle', message: `save never settled: ${r.message}`, step: 0 }, who };
       }
-      pre[who] = { state: await x.state(), conflict };
+      pre[who] = { state: await x.snap(), conflict };
     }
     if (cfg.fuzz.collab.expect === 'converge' && !eq(pre.a.state, pre.b.state)) {
       return { failure: { invariant: 'collab-converge', message: `live states differ after both settled: ${diff(pre.a.state, pre.b.state)}`, step: 0 }, who: 'b' };
@@ -127,7 +132,7 @@ export class CollabRunner implements RunLike {
       await x.s.quiet();
       const e = x.errorCheck('after reload');
       if (e) return { failure: e, who };
-      post[who] = await x.state();
+      post[who] = await x.snap();
     }
     if (!eq(post.a, post.b)) {
       return { failure: { invariant: 'collab-converge', message: `after reload the users see different documents: ${diff(post.a, post.b)}`, step: 0 }, who: 'b' };
@@ -137,7 +142,7 @@ export class CollabRunner implements RunLike {
         // Only a user who changed the document since their last page load has work to
         // lose (Runner.baseline = state at setup or at the latest navigation/reload).
         // Seeing the other user's saved edits after a reload is correct.
-        const edited = !eq(pre[who].state, this.r[who].baseline);
+        const edited = !eq(pre[who].state, this.r[who].segSnap);
         if (edited && !pre[who].conflict && !eq(pre[who].state, post[who])) {
           return { failure: { invariant: 'lost-update', message: `user ${who}'s saved work was overwritten without a conflict warning${cfg.fuzz.collab.conflict ? ` (no visible ${cfg.fuzz.collab.conflict})` : ''}: ${diff(pre[who].state, post[who])}`, step: 0 }, who };
         }
