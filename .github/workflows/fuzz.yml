@@ -1,0 +1,38 @@
+name: fuzz
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 3 * * *' # nightly exploratory sweep with fresh seeds
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npx tsc -p .
+      - name: Prod bundle must not expose dev-only bridges
+        run: node bin/fz.js check-prod
+      - name: Start demo app (dev mode)
+        run: |
+          npm run demo > app.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://localhost:5173/login > /dev/null && exit 0; sleep 1; done
+          cat app.log; exit 1
+      - name: Fuzz (fixed seeds on PRs, fresh seeds nightly)
+        run: |
+          SEED=1
+          if [ "${{ github.event_name }}" = "schedule" ]; then SEED=$(( ${{ github.run_number }} * 100 )); fi
+          node bin/fz.js fuzz --steps 100 --seed $SEED --runs 5
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-repro
+          path: |
+            repro/
+            .fz/runs/
+            app.log

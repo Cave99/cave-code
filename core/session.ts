@@ -1,0 +1,344 @@
+// A Session owns one browser context and implements every daemon-side
+// command. The daemon wraps one Session; fuzz/replay create their own.
+import fs from 'node:fs';
+import path from 'node:path';
+import { parseArgs } from 'node:util';
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import type { AdapterCtx, FuzzConfig, JSONValue } from './types.ts';
+import { COMMANDS, GLOBAL_OPTS, helpJSON, helpText } from './spec.ts';
+import { ErrorCollector, formatErrors } from './errors.ts';
+import { formatItems, formatTarget, inspect, locate, parseTarget, type Desc, type Item } from './inspect.ts';
+import { tokenize, toLine } from './shell.ts';
+
+export interface Result { ok: boolean; text: string; data?: unknown; errors?: string[]; screenshot?: string }
+export type Cfg = FuzzConfig & { root: string };
+
+const isRef = (s: string) => /^(f\d+)?e\d+$/.test(s);
+const SELECT_KEYS: Record<string, string> = {
+  left: 'Shift+ArrowLeft', right: 'Shift+ArrowRight', up: 'Shift+ArrowUp', down: 'Shift+ArrowDown',
+  'word-left': `Shift+${process.platform === 'darwin' ? 'Alt' : 'Control'}+ArrowLeft`,
+  'word-right': `Shift+${process.platform === 'darwin' ? 'Alt' : 'Control'}+ArrowRight`,
+  home: 'Shift+Home', end: 'Shift+End', all: 'ControlOrMeta+A',
+};
+export const keyName = (k: string) => k.replace(/\bMod\b/g, 'ControlOrMeta');
+
+/** Build a replayable argv; `--` guards positionals that look like flags. */
+export function argvOf(name: string, pos: string[], flags: string[] = []): string[] {
+  return [name, ...flags, ...(pos.some((p) => p.startsWith('-')) ? ['--'] : []), ...pos];
+}
+
+export class Session {
+  cfg: Cfg;
+  browser!: Browser;
+  context!: BrowserContext;
+  page!: Page;
+  errors: ErrorCollector;
+  refs = new Map<string, Desc>();
+  log: string[][] = [];
+  shots = 0;
+  lastItems: Item[] = [];
+  /** Main-frame navigation counter (reloads included). */
+  navigations = 0;
+  navPending = false;
+
+  constructor(cfg: Cfg) {
+    this.cfg = cfg;
+    this.errors = new ErrorCollector(cfg.allowlist);
+  }
+
+  async start(opts: { headless?: boolean; browser?: Browser } = {}) {
+    this.browser = opts.browser ?? (await chromium.launch({ headless: opts.headless ?? this.cfg.headless }));
+    await this.newContext();
+  }
+
+  /** Fresh context (cookies, storage, history) on the same browser: cheap isolation for fuzz/shrink runs. */
+  async newContext() {
+    if (this.context) await this.context.close().catch(() => {});
+    this.context = await this.browser.newContext({ baseURL: this.cfg.baseURL, viewport: this.cfg.viewport, permissions: ['clipboard-read', 'clipboard-write'] });
+    this.context.setDefaultTimeout(5000);
+    this.errors.clear();
+    this.errors.attach(this.context);
+    this.page = await this.context.newPage();
+    this.page.on('framenavigated', (f) => { if (f === this.page.mainFrame()) { this.navigations++; this.navPending = false; } });
+    this.page.on('request', (r) => { if (r.isNavigationRequest() && r.frame() === this.page.mainFrame()) this.navPending = true; });
+    this.page.on('requestfailed', (r) => { if (r.isNavigationRequest()) this.navPending = false; });
+    this.refs.clear();
+    this.log = [];
+  }
+
+  async close() {
+    await this.browser?.close().catch(() => {});
+  }
+
+  get ctx(): AdapterCtx {
+    return { page: this.page, context: this.context, baseURL: this.cfg.baseURL, fixturesDir: this.cfg.fixturesDir };
+  }
+
+  /** Let the page process the event: two animation frames (falls back if the page is navigating). */
+  async quiet() {
+    await this.page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())))).catch(() => {});
+    // An action that triggered navigation (Enter on a link, Space on a button) settles once the new document loads.
+    if (this.navPending) {
+      await this.page.waitForEvent('framenavigated', { timeout: 5000 }).catch(() => {});
+      await this.page.waitForLoadState('domcontentloaded').catch(() => {});
+    }
+  }
+
+  resolve(t: string): Desc {
+    if (isRef(t)) {
+      const d = this.refs.get(t);
+      if (!d) throw new Error(`unknown ref ${t}; run inspect first`);
+      return d;
+    }
+    const d = parseTarget(t);
+    if (!d) throw new Error(`bad target ${JSON.stringify(t)}; use a ref, tid=..., or role "name"`);
+    return d;
+  }
+
+  /** Locate a target; fail fast with near-miss suggestions instead of a 5s timeout. */
+  async find(d: Desc, wait = 1000) {
+    const loc = locate(this.page, d);
+    const until = Date.now() + wait;
+    while ((await loc.count()) === 0) {
+      if (Date.now() > until) {
+        const same = (await inspect(this.page, { all: true, testids: false })).filter((i) => i.role === d.role).slice(0, 5).map((i) => i.target);
+        throw new Error(`no element matches ${formatTarget(d)}${same.length ? `; ${d.role}s on page: ${same.join(', ')}` : '; run inspect'}`);
+      }
+      await this.page.waitForTimeout(50);
+    }
+    if (await loc.isDisabled().catch(() => false)) throw new Error(`${formatTarget(d)} is disabled`);
+    return loc;
+  }
+
+  async shot(file?: string, full = false): Promise<string> {
+    const p = file ? path.resolve(file) : path.join(this.cfg.root, '.fz', 'shots', `${Date.now()}-${++this.shots}.png`);
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    await this.page.screenshot({ path: p, fullPage: full });
+    return path.relative(process.cwd(), p) || p;
+  }
+
+  /** Parse + run one command line. Logged commands are appended (with refs resolved to semantic targets). */
+  async run(argv: string[], o: { log?: boolean; timeout?: number } = {}): Promise<Result> {
+    const [name, ...rest] = argv;
+    const spec = COMMANDS.find((c) => c.name === name);
+    const macro = this.cfg.macros[name];
+    if (!spec && !macro) return { ok: false, text: `unknown command ${name}; see fz --help`, errors: [`unknown command ${name}`] };
+    const options: Record<string, { type: 'string' | 'boolean'; multiple?: boolean }> = {};
+    for (const [k, v] of Object.entries({ ...GLOBAL_OPTS, ...spec?.opts })) options[k] = { type: v.type, ...(k === 'param' ? { multiple: true } : {}) };
+    let parsed;
+    try {
+      parsed = parseArgs({ args: rest, options, allowPositionals: true, strict: true });
+    } catch (e) {
+      return { ok: false, text: (e as Error).message, errors: [(e as Error).message] };
+    }
+    const { values: v, positionals: pos } = parsed;
+    if (v.help) return { ok: true, text: helpText(this.cfg.macros), data: helpJSON(this.cfg.macros) };
+    try {
+      let r: Result;
+      if (macro) r = await this.runMacro(name, pos, o);
+      else r = await this.exec(name, pos, v as Record<string, unknown>, o);
+      if (v.screenshot && !r.screenshot) r.screenshot = await this.shot();
+      return r;
+    } catch (e) {
+      const msg = (e as Error).message.split('\n')[0];
+      return { ok: false, text: `error: ${msg}`, errors: [msg] };
+    }
+  }
+
+  async runMacro(name: string, pos: string[], o: { log?: boolean; timeout?: number }): Promise<Result> {
+    const m = this.cfg.macros[name];
+    const args = m.args ?? [];
+    if (pos.length < args.length) throw new Error(`${name} needs ${args.map((a) => `<${a}>`).join(' ')}`);
+    const out: string[] = [];
+    for (const step of m.steps) {
+      // Substitute after tokenizing so argument values never need quoting.
+      const argvStep = tokenize(step).map((t) => t.replace(/\{(\w+)\}/g, (_, k) => (args.includes(k) ? pos[args.indexOf(k)] : `{${k}}`)));
+      const line = toLine(argvStep);
+      const r = await this.run(argvStep, o);
+      out.push(`${r.ok ? 'ok' : 'FAIL'} ${line}${r.ok ? '' : ': ' + r.text}`);
+      if (!r.ok) return { ok: false, text: out.join('\n'), errors: r.errors };
+    }
+    return { ok: true, text: out.join('\n') };
+  }
+
+  private record(argv: string[], o: { log?: boolean }) {
+    if (o.log !== false) this.log.push(argv);
+  }
+
+  private notice(r: Result): Result {
+    const n = this.errors.pending;
+    if (n) { r.text += `\n! ${n} new page error${n > 1 ? 's' : ''} (fz errors)`; r.data = { ...(r.data as object), newErrors: n }; }
+    return r;
+  }
+
+  async exec(name: string, pos: string[], v: Record<string, unknown>, o: { log?: boolean; timeout?: number }): Promise<Result> {
+    const page = this.page;
+    const timeout = o.timeout;
+    const app = this.cfg.app;
+    const ed = this.cfg.editor;
+    const needEditor = () => { if (!ed) throw new Error('no editor adapter configured'); return ed; };
+    switch (name) {
+      case 'status': {
+        const data = { url: page.url(), title: await page.title().catch(() => ''), pendingErrors: this.errors.pending, logged: this.log.length };
+        return { ok: true, text: `${data.url} "${data.title}" errors=${data.pendingErrors} log=${data.logged}`, data };
+      }
+      case 'inspect': {
+        const roles = new Set(String(v.roles ?? '').split(',').filter(Boolean));
+        const items = await inspect(page, { all: !!v.all, roles });
+        this.lastItems = items;
+        this.refs = new Map(items.map((i) => [i.ref, i.desc]));
+        const data = items.map(({ ref, role, name, flags, target, container, reachable, desc }) => ({ ref, role, name, tid: desc.tid, flags, target, container, reachable }));
+        return { ok: true, text: formatItems(items), data };
+      }
+      case 'errors': {
+        const es = this.errors.drain();
+        return { ok: es.length === 0, text: formatErrors(es), data: es };
+      }
+      case 'screenshot': {
+        const p = await this.shot(pos[0], !!v.full);
+        return { ok: true, text: p, data: { path: p }, screenshot: p };
+      }
+      case 'check': {
+        const problems: string[] = [];
+        const es = this.errors.drain();
+        problems.push(...es.map((e) => `${e.kind}: ${e.message}`));
+        if (ed) { const r = await ed.validate(page); problems.push(...r.errors.map((e) => `editor: ${e}`)); }
+        const overlays = (await inspect(page, { all: true, testids: false })).filter((i) => this.cfg.fuzz.overlayRoles.includes(i.role)).map((i) => `${i.role}${i.name ? ` "${i.name}"` : ''}`);
+        const text = problems.length ? problems.join('\n') : 'ok';
+        return { ok: problems.length === 0, text: text + (overlays.length ? `\nopen overlays: ${overlays.join(', ')}` : ''), data: { problems, overlays } };
+      }
+      case 'goto': {
+        if (!pos[0]) throw new Error('goto <url|path>');
+        await page.goto(pos[0], { waitUntil: 'domcontentloaded' });
+        this.record(argvOf('goto', pos), o);
+        return this.notice({ ok: true, text: page.url(), data: { url: page.url() } });
+      }
+      case 'click':
+      case 'hover': {
+        if (!pos[0]) throw new Error(`${name} <target>`);
+        const d = this.resolve(pos[0]);
+        const loc = await this.find(d);
+        if (name === 'click') await loc.click({ timeout }); else await loc.hover({ timeout });
+        await this.quiet();
+        this.record(argvOf(name, [formatTarget(d)]), o);
+        return this.notice({ ok: true, text: 'ok' });
+      }
+      case 'click-outside': {
+        const [x, y] = this.cfg.fuzz.outsidePoint;
+        await page.mouse.click(x, y);
+        await this.quiet();
+        this.record(['click-outside'], o);
+        return this.notice({ ok: true, text: 'ok' });
+      }
+      case 'type': {
+        if (!pos.length) throw new Error('type [target] <text>');
+        let tgt: string[] = [];
+        if (pos.length > 1) {
+          const d = this.resolve(pos[0]);
+          await (await this.find(d)).click({ timeout });
+          tgt = [formatTarget(d)];
+        }
+        const text = pos[pos.length - 1];
+        await page.keyboard.type(text);
+        await this.quiet();
+        this.record(argvOf('type', [...tgt, text]), o);
+        return this.notice({ ok: true, text: 'ok' });
+      }
+      case 'press': {
+        if (!pos.length) throw new Error('press <key[*n]>...');
+        for (const k of pos) {
+          const [key, n] = k.split('*');
+          for (let i = 0; i < Number(n || 1); i++) await page.keyboard.press(keyName(key));
+        }
+        await this.quiet();
+        this.record(argvOf('press', pos), o);
+        return this.notice({ ok: true, text: 'ok' });
+      }
+      case 'select': {
+        const key = SELECT_KEYS[pos[0]];
+        if (!key) throw new Error(`select <${Object.keys(SELECT_KEYS).join('|')}> [n]`);
+        const n = Number(pos[1] || 1);
+        for (let i = 0; i < n; i++) await page.keyboard.press(key);
+        await this.quiet();
+        this.record(argvOf('select', pos), o);
+        return this.notice({ ok: true, text: 'ok' });
+      }
+      case 'paste': {
+        if (pos[0] === undefined) throw new Error('paste <text>');
+        const html = !!v.html;
+        // Clipboard setup is not a document mutation; the paste itself is a real Mod+V keypress.
+        await page.evaluate(async ({ t, html }) => {
+          const items: Record<string, Blob> = { 'text/plain': new Blob([html ? t.replace(/<[^>]*>/g, '') : t], { type: 'text/plain' }) };
+          if (html) items['text/html'] = new Blob([t], { type: 'text/html' });
+          await navigator.clipboard.write([new ClipboardItem(items)]);
+        }, { t: pos[0], html });
+        await page.keyboard.press('ControlOrMeta+V');
+        await this.quiet();
+        this.record(argvOf('paste', pos, html ? ['--html'] : []), o);
+        return this.notice({ ok: true, text: 'ok' });
+      }
+      case 'login': await app.login(this.ctx); this.record(['login'], o); return this.notice({ ok: true, text: 'ok' });
+      case 'reset': await app.reset(this.ctx); this.record(['reset'], o); return { ok: true, text: 'ok' };
+      case 'seed': await app.seed(this.ctx, pos[0]); this.record(argvOf('seed', pos), o); return { ok: true, text: 'ok' };
+      case 'open-doc': {
+        if (!pos[0]) throw new Error('open-doc <id>');
+        await app.openDoc(this.ctx, pos[0]);
+        if (ed) await ed.ready(page);
+        this.record(argvOf('open-doc', pos), o);
+        return this.notice({ ok: true, text: page.url(), data: { url: page.url() } });
+      }
+      case 'editor-state': {
+        const e = needEditor();
+        let s = await e.getState(page);
+        if (v.normalized) s = e.normalize(s);
+        return { ok: true, text: JSON.stringify(s), data: s };
+      }
+      case 'editor-load': {
+        const e = needEditor();
+        if (!pos[0]) throw new Error('editor-load <fixture.json>');
+        const file = [path.resolve(pos[0]), path.join(this.cfg.fixturesDir, pos[0]), path.join(this.cfg.fixturesDir, pos[0] + '.json')].find((f) => fs.existsSync(f));
+        if (!file) throw new Error(`fixture not found: ${pos[0]}`);
+        await e.load(page, JSON.parse(fs.readFileSync(file, 'utf8')) as JSONValue);
+        this.record(argvOf('editor-load', [path.relative(this.cfg.root, file)]), o);
+        return { ok: true, text: 'ok' };
+      }
+      case 'editor-check': {
+        const r = await needEditor().validate(page);
+        return { ok: r.ok, text: r.ok ? 'ok' : r.errors.join('\n'), data: r };
+      }
+      case 'log': {
+        const n = v.last ? Number(v.last) : this.log.length;
+        const start = Math.max(0, this.log.length - n);
+        const lines = this.log.slice(start).map((a, i) => `${start + i + 1} ${toLine(a)}`);
+        return { ok: true, text: lines.join('\n') || '(empty)', data: this.log.slice(start).map(toLine) };
+      }
+      case 'flow-save': {
+        const fname = pos[0];
+        if (!fname || !/^[\w-]+$/.test(fname)) throw new Error('flow-save <name> (letters, digits, - _)');
+        if (COMMANDS.some((c) => c.name === fname)) throw new Error(`${fname} is a built-in command`);
+        const from = Number(v.from ?? 1) - 1;
+        const to = v.to ? Number(v.to) : this.log.length;
+        let steps = this.log.slice(from, to).map(toLine);
+        if (!steps.length) throw new Error('nothing in log range; see fz log');
+        const args: string[] = [];
+        for (const p of (v.param as string[] | undefined) ?? []) {
+          const [k, ...lit] = p.split('=');
+          const literal = lit.join('=');
+          args.push(k);
+          steps = steps.map((s) => s.split(literal).join(`{${k}}`));
+        }
+        const macro = { description: (v.desc as string) ?? `recorded flow (${steps.length} steps)`, args, steps, ...(v.fuzz ? { fuzz: true } : {}) };
+        fs.mkdirSync(this.cfg.flowsDir, { recursive: true });
+        const file = path.join(this.cfg.flowsDir, `${fname}.json`);
+        fs.writeFileSync(file, JSON.stringify(macro, null, 2) + '\n');
+        this.cfg.macros[fname] = macro;
+        return { ok: true, text: `saved ${path.relative(process.cwd(), file)}: ${steps.length} steps${args.length ? ` args=${args.join(',')}` : ''}`, data: macro };
+      }
+      case 'flows': {
+        const ms = Object.entries(this.cfg.macros);
+        return { ok: true, text: ms.map(([n, m]) => `${n}${(m.args ?? []).map((a) => ` <${a}>`).join('')} - ${m.description ?? ''} (${m.steps.length} steps)`).join('\n') || '(none)', data: this.cfg.macros };
+      }
+    }
+    throw new Error(`${name} is not a daemon command`);
+  }
+}

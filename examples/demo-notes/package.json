@@ -1,0 +1,20 @@
+{
+  "name": "demo-notes",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node server.mjs --dev",
+    "build": "vite build",
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "@tiptap/core": "^3.17.1",
+    "@tiptap/extension-list": "^3.17.1",
+    "@tiptap/extension-table": "^3.17.1",
+    "@tiptap/pm": "^3.17.1",
+    "@tiptap/starter-kit": "^3.17.1"
+  },
+  "devDependencies": {
+    "vite": "^7.1.0"
+  }
+}

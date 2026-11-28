@@ -1,0 +1,147 @@
+// `inspect`: compact interactive-element list built on Playwright's AI ARIA
+// snapshot (traverses iframes + open shadow roots). No CSS/XPath anywhere:
+// every element maps to role+name(+nth) or data-testid.
+import type { Page, Locator, Frame } from 'playwright';
+
+export interface Desc { role: string; name: string; nth: number; tid?: string; tidNth?: number; frame?: number }
+
+export interface Node {
+  ref: string;
+  role: string;
+  name: string;
+  depth: number;
+  flags: string[];
+  text?: string;
+  /** Nearest container (dialog/listbox/toolbar/...) as `role "name"`. */
+  container?: string;
+  /** Inside a multi-line editor textbox. */
+  inEditor: boolean;
+}
+
+export interface Item extends Node { desc: Desc; target: string; reachable: boolean }
+
+export const INTERACTIVE = new Set([
+  'button', 'link', 'textbox', 'searchbox', 'checkbox', 'radio', 'combobox', 'option', 'menuitem',
+  'menuitemcheckbox', 'menuitemradio', 'tab', 'switch', 'slider', 'spinbutton', 'treeitem',
+]);
+const CONTAINERS = new Set(['dialog', 'alertdialog', 'listbox', 'menu', 'menubar', 'toolbar', 'navigation', 'form', 'table', 'tablist', 'tooltip', 'textbox']);
+
+const LINE = /^(\s*)- ([a-z]+)(?: "((?:[^"\\]|\\.)*)")?((?: \[[^\]]+\])*)(?::(?: (.*))?)?$/;
+
+export function parseSnapshot(yaml: string): Node[] {
+  const out: Node[] = [];
+  const stack: { depth: number; label: string; editor: boolean }[] = [];
+  for (const line of yaml.split('\n')) {
+    const m = LINE.exec(line);
+    if (!m) continue;
+    const [, ind, role, rawName, attrStr, text] = m;
+    if (role === 'text') continue;
+    const depth = ind.length / 2;
+    while (stack.length && stack[stack.length - 1].depth >= depth) stack.pop();
+    const attrs = [...(attrStr || '').matchAll(/\[([^\]]+)\]/g)].map((a) => a[1]);
+    const ref = attrs.find((a) => a.startsWith('ref='))?.slice(4);
+    const name = rawName ? JSON.parse(`"${rawName}"`) : '';
+    const flags = attrs.filter((a) => !a.startsWith('ref=') && !a.startsWith('cursor='));
+    if (attrs.includes('cursor=pointer')) flags.push('clickable');
+    const parent = stack[stack.length - 1];
+    if (ref) {
+      out.push({ ref, role, name, depth, flags, text: text?.replace(/^"|"$/g, ''), container: parent?.label, inEditor: stack.some((s) => s.editor) });
+    }
+    if (CONTAINERS.has(role)) {
+      // A textbox with children is a rich-text editor (contenteditable).
+      stack.push({ depth, label: `${role}${name ? ` ${JSON.stringify(name)}` : ''}`, editor: role === 'textbox' });
+    }
+  }
+  return out;
+}
+
+export function formatTarget(d: Desc): string {
+  const f = d.frame ? `f${d.frame}:` : '';
+  if (d.tid) return `${f}tid=${d.tid}${d.tidNth ? `#${d.tidNth + 1}` : ''}`;
+  return `${f}${d.role}${d.name ? ` ${JSON.stringify(d.name)}` : ''}${d.nth ? ` #${d.nth + 1}` : ''}`;
+}
+
+const TARGET = /^(?:f(\d+):)?(?:tid=([^#\s]+)(?:#(\d+))?|([a-z]+)(?: "((?:[^"\\]|\\.)*)")?(?: #(\d+))?)$/;
+
+export function parseTarget(s: string): Desc | null {
+  const m = TARGET.exec(s.trim());
+  if (!m) return null;
+  const [, frame, tid, tidNth, role, name, nth] = m;
+  const fr = frame ? Number(frame) : undefined;
+  if (tid) return { role: '', name: '', nth: 0, tid, tidNth: tidNth ? Number(tidNth) - 1 : 0, frame: fr };
+  return { role, name: name ? JSON.parse(`"${name}"`) : '', nth: nth ? Number(nth) - 1 : 0, frame: fr };
+}
+
+export function locate(page: Page, d: Desc): Locator {
+  const root: Page | Frame = d.frame ? page.frames()[d.frame] : page;
+  if (!root) throw new Error(`frame ${d.frame} not found`);
+  if (d.tid) return root.getByTestId(d.tid).nth(d.tidNth ?? 0);
+  // Nameless targets are counted among all elements of that role, matching snapshot order.
+  return (d.name ? root.getByRole(d.role as never, { name: d.name, exact: true }) : root.getByRole(d.role as never)).nth(d.nth);
+}
+
+/** Snapshot + resolve each node to a stable semantic descriptor. */
+export async function inspect(page: Page, opts: { roles?: Set<string>; all?: boolean; testids?: boolean } = {}): Promise<Item[]> {
+  const nodes = parseSnapshot(await page.ariaSnapshot({ mode: 'ai' }));
+  // Map snapshot frame prefixes (f1, f2...) to page.frames() indices.
+  const frameIdx = new Map<string, number>();
+  for (const n of nodes) {
+    const p = /^(f\d+)e/.exec(n.ref)?.[1];
+    if (!p || frameIdx.has(p)) continue;
+    const h = await page.locator(`aria-ref=${n.ref}`).elementHandle({ timeout: 500 }).catch(() => null);
+    const fr = h ? await h.ownerFrame() : null;
+    frameIdx.set(p, fr ? page.frames().indexOf(fr) : -1);
+  }
+  const roleCount = new Map<string, number>();
+  const nameCount = new Map<string, number>();
+  const items: Item[] = [];
+  for (const n of nodes) {
+    const frame = frameIdx.get(/^(f\d+)e/.exec(n.ref)?.[1] ?? '') || undefined;
+    const rk = `${frame ?? 0}|${n.role}`;
+    const nk = `${rk}|${n.name}`;
+    const nth = n.name ? nameCount.get(nk) ?? 0 : roleCount.get(rk) ?? 0;
+    roleCount.set(rk, (roleCount.get(rk) ?? 0) + 1);
+    nameCount.set(nk, (nameCount.get(nk) ?? 0) + 1);
+    const want = opts.all || INTERACTIVE.has(n.role) || opts.roles?.has(n.role) || n.flags.includes('clickable');
+    if (!want) continue;
+    const desc: Desc = { role: n.role, name: n.name, nth, frame };
+    items.push({ ...n, desc, target: '', reachable: true });
+  }
+  if (opts.testids !== false) {
+    await Promise.all(items.map(async (it) => {
+      const tid = await page.locator(`aria-ref=${it.ref}`).getAttribute('data-testid', { timeout: 300 }).catch(() => null);
+      if (tid) it.desc.tid = tid;
+    }));
+    const tidSeen = new Map<string, number>();
+    for (const it of items) {
+      if (!it.desc.tid) continue;
+      const k = `${it.desc.frame ?? 0}|${it.desc.tid}`;
+      it.desc.tidNth = tidSeen.get(k) ?? 0;
+      tidSeen.set(k, it.desc.tidNth + 1);
+    }
+  }
+  for (const it of items) {
+    it.target = formatTarget(it.desc);
+    // Generic clickable divs with no name or testid can only be hit positionally: flag them.
+    it.reachable = !(it.flags.includes('clickable') && it.role === 'generic' && !it.name && !it.desc.tid);
+  }
+  return items;
+}
+
+export function formatItems(items: Item[]): string {
+  const lines: string[] = [];
+  let lastC: string | undefined = '\0';
+  for (const it of items) {
+    if (it.container !== lastC) { if (it.container) lines.push(`[${it.container}]`); lastC = it.container; }
+    let s = `${it.ref} ${it.role}`;
+    if (it.name) s += ` ${JSON.stringify(it.name.length > 60 ? it.name.slice(0, 57) + '...' : it.name)}`;
+    if (it.text && (it.name ? it.role === 'textbox' || it.role === 'searchbox' || it.role === 'combobox' : true)) s += `${it.name ? ' =' : ' :'}${JSON.stringify(it.text.length > 40 ? it.text.slice(0, 37) + '...' : it.text)}`;
+    if (it.desc.nth) s += ` #${it.desc.nth + 1}`;
+    for (const f of it.flags) s += ` [${f}]`;
+    if (it.desc.tid) s += ` tid=${it.desc.tid}`;
+    if (it.desc.frame) s += ` @f${it.desc.frame}`;
+    if (!it.reachable) s += ' ?unreachable';
+    lines.push(s);
+  }
+  return lines.join('\n') || '(no interactive elements)';
+}
