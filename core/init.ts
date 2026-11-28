@@ -5,9 +5,15 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import type { Result } from './session.ts';
 
-const TEMPLATE = (url: string) => `import { defineConfig } from './core/types.ts';
+// Installed as a package: import from 'fz'. Vendored copy: import the source files.
+const INSTALLED = import.meta.url.includes('/node_modules/');
+const IMPORTS = INSTALLED
+  ? `import { defineConfig, httpApp, tiptap } from 'fz';`
+  : `import { defineConfig } from './core/types.ts';
 import { httpApp } from './adapters/app/http.ts';
-import { tiptap } from './adapters/editor/tiptap.ts';
+import { tiptap } from './adapters/editor/tiptap.ts';`;
+
+const TEMPLATE = (url: string) => `${IMPORTS}
 
 // Fill in the TODOs, then: fz login && fz reset && fz seed && fz open-doc <id> && fz inspect
 export default defineConfig({
@@ -35,9 +41,20 @@ export default defineConfig({
   fuzz: {
     doc: 'welcome',
     editorTarget: 'textbox "Editor"',
+    // Fields saved outside the editor that must survive save + reload (e.g. a title input).
+    persist: [],
     avoid: ['button "Log out"', 'button "Delete.*"'],
   },
   allowlist: [],
+  // Outcome checks: what a user must see after doing something. Without these a green run means
+  // "nothing crashed", not "right result". Run with \`fz checks\`; fuzz: true replays them mid-fuzz
+  // (only for checks that set an absolute state).
+  checks: {
+    // 'title-persists': {
+    //   description: 'Renamed note keeps its title after reload',
+    //   steps: [\`type 'textbox "Title"' Renamed\`, 'settle', 'reload', \`expect 'textbox "Title"' value~=Renamed\`],
+    // },
+  },
   // TODO: your prod build and its output dir.
   prodCheck: { build: 'npm run build', outDir: 'dist', forbid: ['__EDITOR__', '/api/test/'] },
 });
@@ -63,7 +80,8 @@ export function init(args: string[]): Result {
       '  1. fill the TODOs in fuzz.config.ts (auth, reset/seed, doc URL, saved indicator)',
       '  2. expose window.__EDITOR__ behind your dev flag (see adapters/editor/tiptap.ts)',
       '  3. fz login && fz reset && fz seed && fz open-doc welcome && fz inspect',
-      '  4. fz fuzz --steps 50 --seed 1',
+      '  4. add outcome checks (what users must see), then: fz checks',
+      '  5. fz fuzz --steps 50 --seed 1   (the first line says which checks are on and off)',
     ].join('\n'),
   };
 }

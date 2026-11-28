@@ -51,8 +51,10 @@ async function ensureDaemon(configFile: string, stateFile: string, headed = fals
   }
   if (owner) {
     const log = fs.openSync(path.join(root, '.fz', 'daemon.log'), 'a');
-    const script = path.join(path.dirname(fileURLToPath(import.meta.url)), 'daemon.ts');
-    spawn(process.execPath, [...tsFlags, '--disable-warning=ExperimentalWarning', script, configFile, headed ? '--headed' : ''], { detached: true, stdio: ['ignore', log, log], cwd: root }).unref();
+    // daemon.ts in a source checkout, daemon.js in the installed (compiled) package.
+    const self = fileURLToPath(import.meta.url);
+    const script = path.join(path.dirname(self), `daemon${path.extname(self)}`);
+    spawn(process.execPath, [...tsFlags, '--disable-warning=ExperimentalWarning', '--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', script, configFile, headed ? '--headed' : ''], { detached: true, stdio: ['ignore', log, log], cwd: root }).unref();
   }
   try {
     for (let i = 0; i < 200; i++) {
@@ -88,7 +90,8 @@ async function main() {
   if (spec?.local) {
     if (name === 'config') {
       const cfg = await loadConfig(configFile);
-      const show = { baseURL: cfg.baseURL, app: { name: cfg.app.name, isolated: !!cfg.app.isolated }, editor: cfg.editor?.name ?? null, viewports: cfg.viewports, fuzz: cfg.fuzz, layout: cfg.layout, perf: cfg.perf, allowlist: cfg.allowlist, macros: Object.keys(cfg.macros), dirs: { fixtures: path.relative(cfg.root, cfg.fixturesDir), flows: path.relative(cfg.root, cfg.flowsDir), repro: path.relative(cfg.root, cfg.reproDir) } };
+      const { coverage } = await import('./local.ts');
+      const show = { coverage: coverage(cfg), baseURL: cfg.baseURL, app: { name: cfg.app.name, isolated: !!cfg.app.isolated }, editor: cfg.editor?.name ?? null, viewports: cfg.viewports, fuzz: cfg.fuzz, layout: cfg.layout, perf: cfg.perf, allowlist: cfg.allowlist, checks: Object.keys(cfg.checks), macros: Object.keys(cfg.macros).filter((m) => !cfg.checks[m]), dirs: { fixtures: path.relative(cfg.root, cfg.fixturesDir), flows: path.relative(cfg.root, cfg.flowsDir), repro: path.relative(cfg.root, cfg.reproDir) } };
       return emit({ ok: true, command: name, data: show, errors: [] }, JSON.stringify(show, null, 1).replace(/\n\s*/g, ' '));
     }
     if (name === 'start') { const a = await ensureDaemon(configFile, stateFile, argv.includes('--headed')); return emit({ ok: true, command: name, data: { addr: a }, errors: [] }, `daemon ${a}`); }

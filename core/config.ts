@@ -20,6 +20,9 @@ const DEFAULT_FUZZ: FuzzConfig['fuzz'] = {
   quiesce: { minMs: 50, maxMs: 1000, capMs: 2000 },
   clockStepMs: 0,
   viewports: ['desktop'],
+  persist: [],
+  navigation: 'return',
+  returnOn: '/(login|sign-?in)\\b',
   collab: { expect: 'no-lost-update', conflict: 'alert' },
   workers: 1,
   faultUrls: ['/api/'],
@@ -53,6 +56,7 @@ export async function loadConfig(file = findConfig()): Promise<FuzzConfig & { ro
     viewport: { width: 1280, height: 800 },
     allowlist: [],
     macros: {},
+    checks: {},
     perf: {},
     viewports: { desktop: { width: 1280, height: 800 }, mobile: { width: 375, height: 812 }, ...u.viewports },
     fixturesDir: 'fixtures',
@@ -68,6 +72,11 @@ export async function loadConfig(file = findConfig()): Promise<FuzzConfig & { ro
   if (process.env.FZ_BASE_URL) cfg.baseURL = process.env.FZ_BASE_URL;
   if (process.env.FZ_HEADED) cfg.headless = false;
   cfg.macros = { ...loadFlows(cfg.flowsDir), ...cfg.macros };
+  // Checks are callable like macros (`fz title-persists`) and fuzzable when fuzz: true.
+  for (const [name, c] of Object.entries(cfg.checks)) {
+    if (cfg.macros[name]) throw new Error(`check ${name} clashes with a macro/flow of the same name`);
+    cfg.macros[name] = { description: `check: ${c.description ?? name}`, steps: c.steps, fuzz: c.fuzz, atomic: true };
+  }
   return cfg;
 }
 

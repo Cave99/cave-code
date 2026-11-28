@@ -11,5 +11,5 @@
     "skipLibCheck": true,
     "lib": ["es2022", "dom", "dom.iterable"]
   },
-  "include": ["core", "adapters", "tests", "fuzz.config.ts", "examples/demo-notes/src"]
+  "include": ["index.ts", "core", "adapters", "tests", "fuzz.config.ts", "examples/demo-notes/src"]
 }

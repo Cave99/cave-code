@@ -16,6 +16,8 @@ export default defineConfig({
     // Navigation away from the doc under test ends the run's undo segment; keep the fuzzer on one doc.
     avoid: ['button "Log out"', 'button "New note"', 'link'],
     roundTripEvery: 25,
+    // Saved outside the editor JSON: must survive save + reload too.
+    persist: ['textbox "Title"'],
     workers: 4,
     // Jump Date.now() 1s per step: ProseMirror's 500ms undo-grouping window then splits
     // history at step boundaries identically on every machine.
@@ -47,6 +49,28 @@ export default defineConfig({
       description: 'Replace the note title',
       args: ['title'],
       steps: [`click 'textbox "Title"'`, 'select all', 'type {title}'],
+    },
+  },
+  // Outcome checks: what users care about, stated as steps + expectations.
+  // `fz checks` runs them from fresh state; fuzz: true also replays them mid-fuzz.
+  checks: {
+    'title-persists': {
+      description: 'Renamed note keeps its title after reload',
+      steps: [`set-title 'Quarterly plan'`, 'settle', 'reload', `expect 'textbox "Title"' value='Quarterly plan'`, `expect 'link "Quarterly plan"' visible`],
+      fuzz: true,
+    },
+    'task-toggle-persists': {
+      description: 'Ticking a task survives reload',
+      // Not fuzz: true: a click *toggles*, so from a random state the expectation could be wrong.
+      steps: [`click 'checkbox "Task item checkbox for A task"'`, 'settle', 'reload', `expect 'checkbox "Task item checkbox for A task"' checked`],
+    },
+    'add-row-persists': {
+      description: 'Adding a table row keeps the new row after reload',
+      steps: [`click 'cell "Apples"'`, `click 'button "Add row"'`, 'settle', 'reload', 'expect row count=3'],
+    },
+    'new-note-listed': {
+      description: 'New note opens as Untitled and appears in the sidebar',
+      steps: [`click 'button "New note"'`, 'expect url value~=/doc/n[0-9a-f]+$', `expect 'textbox "Title"' value=Untitled`, `expect 'link "Untitled"' visible`],
     },
   },
   prodCheck: {
