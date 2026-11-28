@@ -51,8 +51,9 @@ dirty and retry with capped backoff (500ms → 2s) and on the `online` event. Pe
 **Noise / allowlist** (see `fuzz.config.ts`):
 - `console` matching `[vite]`: dev-server chatter. Allowlisted defensively; it never fired in runs.
 - `network` `net::ERR_ABORTED`: requests cancelled by the round-trip reload.
-- Nothing else. The app makes no third-party requests and has no expected non-2xx responses.
-  (401s before `login` are real and should surface.)
+- `network` `PUT 409 …/api/docs/` and its console twin, **only in multi-user runs** (`onlyIn: 'collab'`): a stale
+  save rejected by design. In a single-user run a 409 is a real bug and still fails.
+- Nothing else. The app makes no third-party requests. (401s before `login` are real and should surface.)
 
 **Accessibility baseline** (`fz inspect --all`, on `/login`, `/doc/welcome` and the Link dialog):
 - All controls have roles and accessible names: form fields, toolbar buttons, the dropdown,
@@ -75,6 +76,11 @@ dirty and retry with capped backoff (500ms → 2s) and on the `online` event. Pe
 5. Save status text `#888` on white: 3.54:1 contrast, below WCAG AA 4.5:1 (layout/contrast).
 6. Offline or 5xx save: an unhandled `Failed to fetch`; one failed save left a rejected promise that broke every later
    save; a 5xx was treated as success, and edits were lost on reload (no-errors/settle, via `fault`).
+7. Silent lost updates between two users/tabs: last write won with no warning (lost-update, `--collab`). Fixed with
+   optimistic concurrency: docs carry a `version`, stale saves get 409, and the app shows a `role=alert` conflict
+   banner with "Load latest version" and stops autosaving.
+8. At 375px the page was 556px wide (fixed 200px sidebar, toolbar, title). Then a nested table widened it again,
+   because a flex item's `min-width: auto` grows to its content (layout/overflow, `--viewport mobile`).
 Minor, not fixed: the Block-type listbox highlights "Paragraph" even when the block is a heading.
 
 **Blockers:** none. Local auth exists, seed/reset exist, and the editor is reachable through a gated handle.

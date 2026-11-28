@@ -25,6 +25,9 @@ npm test                                         # unit tests for core
 | `undo-all` / `redo-all`: back to the initial state / head of history | end of each segment |
 | `settle`, `round-trip`: the save completes; save → reload → equal (normalized) | every N steps, end |
 | `actionability` (`--strict`): a visible target can't be clicked (covered, unstable) | every step |
+| `lost-update` / `collab-converge` (`--collab`): two users on one doc; nobody loses work silently; both converge | end of run |
+
+Every check can run at every viewport preset (`--viewport all`; defaults `desktop` 1280x800, `mobile` 375x812).
 
 Network faults (`offline`, `http500`, `slow`) are fuzz actions too. The app must recover by itself.
 
@@ -37,13 +40,15 @@ core/                 stack-agnostic, imports no app/editor code
   spec.ts             command metadata -> --help / <cmd> --help / --help --json
   inspect.ts          AI ARIA snapshot -> terse list, semantic targets, diffs (iframes, shadow roots)
   errors.ts layout.ts perf.ts faults.ts quiesce.ts   signals: errors, visual sanity, perf, faults, determinism
+  collab.ts           two users (sessions on one tenant) editing one doc: lost-update / convergence
   fuzz.ts             generator (rendezvous-hash picks), invariants, parallel ddmin
   local.ts init.ts    fuzz/replay/check-prod with a worker pool; `fz init`
 adapters/app/http.ts  declarative AppAdapter (HTTP endpoints, shell commands, form or storageState login)
 adapters/app/         demo-notes.ts: 10 lines of config on top of http.ts
 adapters/editor/      tiptap.ts: ready, getState, load, validate, normalize
 examples/demo-notes/  the example target (tenant-scoped test endpoints)
-tests/                node:test unit tests for core logic
+tests/                node:test unit tests (core logic, httpApp tenant forwarding)
+vercel.json           disables Vercel Git deployments (the old Next.js app is gone; delete to re-enable)
 ```
 Runtime dependency: Playwright only. Arg parsing is `node:util`. TypeScript runs natively on Node 22.18+;
 Node 22.6–22.17 works through an automatic `--experimental-strip-types` re-exec.
@@ -55,8 +60,11 @@ Node 22.6–22.17 works through an automatic `--experimental-strip-types` re-exe
      saved session: log in once with the CLI, then `fz auth-save .fz/auth.json`, and use `{ storageState: '.fz/auth.json' }`.
    - **reset/seed:** HTTP endpoints or shell commands (`{ command: 'npm run db:reset' }`, with `FZ_TENANT` set).
    - **openDoc:** a URL pattern plus a role+name target that proves the page loaded. **settle:** your saved indicator.
-   - Set `isolated: true` once reset/seed/login honour `{tenant}`: that enables `--workers N` and parallel agent
-     sessions on one backend. Without it, use `fuzz.workerBaseURLs` (one app instance per worker).
+   - Set `isolated: true` once reset/seed/login honour `{tenant}` (in the URL, body, `headers`, or every request
+     via `tenantHeader: 'X-Tenant'`): that enables `--workers N`, parallel agent sessions and `--collab` on one
+     backend. Without it, use `fuzz.workerBaseURLs` (one app instance per worker).
+   - Multi-user: set `fuzz.collab.conflict` to the target your app shows on a conflict (e.g. `'alert'`), and scope
+     an expected 409 with `allowlist: [{ ..., onlyIn: 'collab' }]`.
 3. Editor: use `adapters/editor/tiptap.ts` (any ProseMirror/Tiptap app) or write one for Lexical, Slate or Quill.
    Those have no native schema check, so `validate()` should be derived from the registered node types. Expose the
    instance as `window.__EDITOR__` behind the build's dev flag. No editor? Omit `editor`; everything else still runs.

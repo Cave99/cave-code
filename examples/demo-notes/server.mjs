@@ -65,7 +65,7 @@ async function api(req, res, url) {
     if (p === '/api/test/reset') { tenants.set(tenant, new Map()); return json(res, 200, { ok: true }); }
     if (p === '/api/test/seed') {
       const docs = store(tenant);
-      for (const d of body.docs || []) docs.set(d.id, { id: d.id, title: d.title || d.id, content: d.content, updatedAt: Date.now() });
+      for (const d of body.docs || []) docs.set(d.id, { id: d.id, title: d.title || d.id, content: d.content, version: 1, updatedAt: Date.now() });
       return json(res, 200, { ok: true, count: docs.size });
     }
   }
@@ -77,7 +77,7 @@ async function api(req, res, url) {
   }
   if (p === '/api/docs' && req.method === 'POST') {
     const id = 'n' + crypto.randomBytes(3).toString('hex');
-    docs.set(id, { id, title: 'Untitled', content: { type: 'doc', content: [{ type: 'paragraph' }] }, updatedAt: Date.now() });
+    docs.set(id, { id, title: 'Untitled', content: { type: 'doc', content: [{ type: 'paragraph' }] }, version: 1, updatedAt: Date.now() });
     return json(res, 200, { id });
   }
   const m = /^\/api\/docs\/([\w-]+)$/.exec(p);
@@ -87,10 +87,14 @@ async function api(req, res, url) {
     if (req.method === 'PUT') {
       if (!doc) return json(res, 404, { error: 'no such doc' });
       const body = await readBody(req);
+      // Optimistic concurrency: a save based on an old version must not overwrite newer
+      // work (found by fz fuzz --collab: silent lost updates between two users).
+      if (body.baseVersion !== doc.version) return json(res, 409, { error: 'conflict', version: doc.version });
       if (typeof body.title === 'string') doc.title = body.title;
       if (body.content) doc.content = body.content;
+      doc.version++;
       doc.updatedAt = Date.now();
-      return json(res, 200, { ok: true, updatedAt: doc.updatedAt });
+      return json(res, 200, { ok: true, version: doc.version, updatedAt: doc.updatedAt });
     }
   }
   return json(res, 404, { error: 'not found' });

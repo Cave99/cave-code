@@ -61,7 +61,20 @@ export async function layoutIssues(page: Page, o: LayoutOptions, overlayOpen: bo
     };
 
     if (on.has('overflow') && de.scrollWidth > vw + 1) {
-      const culprit = all.find((el) => visible(el) && el.getBoundingClientRect().right > vw + 1 && el.children.length === 0);
+      // Name the cause, not a symptom: the element that sticks out of its own parent
+      // furthest (stretched ancestors only share the page's width).
+      let culprit: Element | undefined;
+      let worst = 1;
+      for (const el of all) {
+        if (!visible(el)) continue;
+        const r = el.getBoundingClientRect();
+        if (r.right <= vw + 1) continue;
+        const parent = el.parentElement;
+        const pr = parent ? parent.getBoundingClientRect().right : vw;
+        const pOverflow = parent ? getComputedStyle(parent).overflowX : 'visible';
+        if (pOverflow !== 'visible' && pOverflow !== 'clip') continue; // contained by a scroller
+        if (r.right - pr > worst) { worst = r.right - pr; culprit = el; }
+      }
       out.push(`overflow: page is ${de.scrollWidth}px wide in a ${vw}px viewport${culprit ? ` (e.g. ${label(culprit)})` : ''}`);
     }
 

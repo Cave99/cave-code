@@ -14,6 +14,13 @@ Chromium and never block each other. `fz sessions` lists them.
 ```sh
 export FZ_SESSION=agent-3        # once per agent; then every command is isolated
 ```
+**Multi-user bugs** (lost updates, stale tabs, sync): give two sessions the *same* tenant, then interleave.
+```sh
+export FZ_TENANT=shared-1
+fz --session alice open-doc welcome; fz --session bob open-doc welcome   # (after login/reset/seed as alice)
+fz --session alice type 'textbox "Title"' ' A'; fz --session bob type 'textbox "Title"' ' B' --diff
+fz --session bob check            # expect a conflict warning, never silent loss
+```
 
 ## The loop: inspect → act → errors → check
 ```sh
@@ -60,6 +67,7 @@ reaction is (unhandled rejections, a false "Saved", lost edits).
 - `fz layout`: horizontal overflow, zero-size or occluded controls, broken images, clipped labels, WCAG contrast.
   No screenshot needed. Use `fz screenshot` only when a human or a vision model must judge looks.
 - `fz perf`: last action ms, long tasks since the last call, CLS, retained heap (MB after GC).
+- `fz viewport mobile` (presets in config, or `390x844`) · `fz layout --viewports` checks every preset in one call.
 
 ## Exploring flows semantically
 1. Name the flow in user terms ("turn a list item into a table row") and teleport to a fixture that sets it up.
@@ -78,6 +86,8 @@ reaction is (unhandled rejections, a false "Saved", lost edits).
 ```sh
 fz fuzz --steps 50 --seed 7                     # same seed => same log (.fz/runs/seed-7.log)
 fz fuzz --steps 50 --seed 1 --runs 40 --workers 4 --strict
+fz fuzz --steps 50 --seed 1 --runs 16 --viewport all          # every seed at every preset
+fz fuzz --steps 30 --seed 1 --runs 16 --collab                # two users, one doc, shared tenant
 ```
 Workers share one Chromium; each has its own context and tenant. Logs are identical at any worker count:
 the harness waits out app timers per step (quiescence), `Date.now()` jumps per step (`clockStepMs`), and targets
@@ -85,6 +95,10 @@ are picked by rendezvous hashing. Checked after every step: no new errors, `edit
 budgets, and after Escape or an outside click that the overlay is gone and Tab moves focus. At the end (and every
 `roundTripEvery` steps): undo-all → initial state, redo-all → head of history, heap growth, save settles, and
 save → reload → equal. `--strict` also fails actions that time out (a covered or unstable target) instead of skipping them.
+`--collab`: each step one of two users acts on the same doc. At the end both settle and reload, and must see the same
+document (`collab-converge`). A user who edited since their last load must keep their work, or be shown the
+`fuzz.collab.conflict` target (`lost-update`). Use `collab.expect: 'converge'` for real-time apps (live states must match).
+`fz config` prints every effective setting.
 A failure writes `repro/<time>-seed<n>/`, shrinks it with parallel ddmin, and exits 1.
 
 ## Writing a repro

@@ -15,6 +15,10 @@ const json = argv.includes('--json');
 let session = process.env.FZ_SESSION || 'default';
 const si = argv.indexOf('--session');
 if (si >= 0) { session = argv[si + 1] ?? ''; argv = [...argv.slice(0, si), ...argv.slice(si + 2)]; }
+// --tenant <id> / FZ_TENANT: backend tenant for a new session. Sessions sharing one see each other's data.
+let tenant = process.env.FZ_TENANT || undefined;
+const ti = argv.indexOf('--tenant');
+if (ti >= 0) { tenant = argv[ti + 1] ?? ''; argv = [...argv.slice(0, ti), ...argv.slice(ti + 2)]; }
 const name = argv.find((a) => !a.startsWith('-'));
 
 function emit(env: Envelope, text: string) {
@@ -64,6 +68,7 @@ async function ensureDaemon(configFile: string, stateFile: string, headed = fals
 
 async function main() {
   if (!/^[\w-]{1,64}$/.test(session)) return fail(`bad session id ${JSON.stringify(session)} (letters, digits, - _)`);
+  if (tenant !== undefined && !/^[\w-]{1,64}$/.test(tenant)) return fail(`bad tenant ${JSON.stringify(tenant)} (letters, digits, - _)`);
   if (name === 'init') {
     const { init } = await import('./init.ts');
     const r = init(argv.slice(argv.indexOf(name) + 1));
@@ -81,6 +86,11 @@ async function main() {
     return emit({ ok: true, command: name, data: spec, errors: [] }, commandHelp(name)!);
   }
   if (spec?.local) {
+    if (name === 'config') {
+      const cfg = await loadConfig(configFile);
+      const show = { baseURL: cfg.baseURL, app: { name: cfg.app.name, isolated: !!cfg.app.isolated }, editor: cfg.editor?.name ?? null, viewports: cfg.viewports, fuzz: cfg.fuzz, layout: cfg.layout, perf: cfg.perf, allowlist: cfg.allowlist, macros: Object.keys(cfg.macros), dirs: { fixtures: path.relative(cfg.root, cfg.fixturesDir), flows: path.relative(cfg.root, cfg.flowsDir), repro: path.relative(cfg.root, cfg.reproDir) } };
+      return emit({ ok: true, command: name, data: show, errors: [] }, JSON.stringify(show, null, 1).replace(/\n\s*/g, ' '));
+    }
     if (name === 'start') { const a = await ensureDaemon(configFile, stateFile, argv.includes('--headed')); return emit({ ok: true, command: name, data: { addr: a }, errors: [] }, `daemon ${a}`); }
     if (name === 'stop') {
       const a = await daemonAddr(stateFile);
@@ -94,7 +104,7 @@ async function main() {
   }
   const addr = await ensureDaemon(configFile, stateFile);
   const cmdArgv = [name, ...argv.slice(argv.indexOf(name) + 1)];
-  const res = await fetch(addr + '/run', { method: 'POST', body: JSON.stringify({ argv: cmdArgv, session }) });
+  const res = await fetch(addr + '/run', { method: 'POST', body: JSON.stringify({ argv: cmdArgv, session, tenant }) });
   const r = await res.json();
   emit({ ok: r.ok, command: name, data: r.data ?? null, errors: r.errors ?? [], ...(r.screenshot ? { screenshot: r.screenshot } : {}) }, r.text);
 }

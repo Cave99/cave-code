@@ -45,7 +45,13 @@ export interface EditorAdapter {
 }
 
 export type ErrorKind = 'pageerror' | 'console' | 'network' | 'websocket';
-export interface AllowRule { kind?: ErrorKind; match: string; reason?: string }
+export interface AllowRule {
+  kind?: ErrorKind;
+  match: string;
+  reason?: string;
+  /** Only in multi-user (`--collab`) runs, e.g. an expected 409 for a stale save. */
+  onlyIn?: 'collab';
+}
 
 export interface Macro {
   description?: string;
@@ -94,6 +100,15 @@ export interface FuzzOptions {
    * 500ms) so edits from different steps never merge, whatever the machine speed. 0 = off.
    */
   clockStepMs: number;
+  /**
+   * Multi-user runs (`fz fuzz --collab`): two sessions on one tenant edit the same doc.
+   * - 'no-lost-update': a user's saved edits may only disappear if that user was shown
+   *   `conflict` (a target, e.g. 'alert'). For apps without real-time sync.
+   * - 'converge': live states must match without a reload (real-time / CRDT apps).
+   */
+  collab: { expect: 'no-lost-update' | 'converge'; conflict?: string };
+  /** Viewport presets each fuzz seed runs at (`--viewport name|all` overrides). */
+  viewports: string[];
   /** Per-action timeout in ms. A timed-out action is skipped, unless `strict`. */
   actionTimeout: number;
   /** Fail (invariant `actionability`) when an action times out instead of skipping it. */
@@ -139,7 +154,10 @@ export interface FuzzConfig {
   flowsDir: string;
   reproDir: string;
   headless?: boolean;
+  /** Default viewport for agent sessions. */
   viewport?: { width: number; height: number };
+  /** Named viewport presets: `fz viewport mobile`, `fz layout --viewports`, `fz fuzz --viewport all`. */
+  viewports: Record<string, { width: number; height: number }>;
   allowlist: AllowRule[];
   macros: Record<string, Macro>;
   fuzz: FuzzOptions;
@@ -149,7 +167,12 @@ export interface FuzzConfig {
   prodCheck?: { build: string; outDir: string; forbid: string[] };
 }
 
-export type UserConfig = Omit<Partial<FuzzConfig>, 'fuzz' | 'layout'> & { baseURL: string; app: AppAdapter; fuzz?: Partial<FuzzOptions>; layout?: Partial<LayoutOptions> };
+export type UserConfig = Omit<Partial<FuzzConfig>, 'fuzz' | 'layout'> & {
+  baseURL: string;
+  app: AppAdapter;
+  fuzz?: Partial<FuzzOptions>;
+  layout?: Partial<LayoutOptions>;
+};
 
 export function defineConfig(c: UserConfig): UserConfig {
   return c;

@@ -1,6 +1,6 @@
 * { box-sizing: border-box; }
 body { margin: 0; font: 15px/1.5 system-ui, sans-serif; display: flex; min-height: 100vh; }
-#app { display: flex; flex: 1; }
+#app { display: flex; flex: 1; min-width: 0; } /* flex items default to min-width:auto and grow to fit wide content */
 nav { width: 200px; padding: 12px; border-right: 1px solid #ddd; background: #fafafa; }
 nav ul { list-style: none; padding: 0; } nav a[aria-current] { font-weight: 600; }
 main { flex: 1; padding: 12px 20px; min-width: 0; }
@@ -17,3 +17,16 @@ header { display: flex; gap: 12px; align-items: center; } header input { font-si
 .tooltip { position: fixed; z-index: 10; background: #222; color: #fff; padding: 4px 8px; font-size: 12px; max-width: 260px; }
 .backdrop { position: fixed; inset: 0; background: #0004; display: grid; place-items: center; z-index: 20; }
 .dialog { background: #fff; padding: 16px; display: grid; gap: 8px; min-width: 300px; }
+.conflict { display: flex; gap: 12px; align-items: center; margin: 8px 0; padding: 4px 12px; background: #fff4e5; border: 1px solid #b45309; color: #5a2d00; }
+.conflict[hidden] { display: none; }
+/* Narrow screens: sidebar becomes a top bar (found by fz layout --viewports: 556px page in a 375px viewport). */
+@media (max-width: 640px) {
+  #app { flex-direction: column; }
+  nav { width: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; border-right: 0; border-bottom: 1px solid #ddd; padding: 8px 12px; }
+  nav h2 { margin: 0; font-size: 16px; }
+  nav ul { display: flex; gap: 12px; margin: 0; }
+  main { padding: 8px 12px; }
+  header input { min-width: 0; width: 100%; }
+  /* Wide content (nested tables) scrolls inside the editor instead of widening the page. */
+  .editor .ProseMirror { overflow-x: auto; }
+}
