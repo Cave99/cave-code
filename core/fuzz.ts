@@ -43,6 +43,8 @@ export interface RunLike { run(opts: RunOpts): Promise<RunOutcome> }
 
 const FAULTS: string[][] = [['offline', '2'], ['offline', '4'], ['http500', '1'], ['http500', '2'], ['slow', '800', '2']];
 
+const FAULTS: string[][] = [['offline', '2'], ['offline', '4'], ['http500', '1'], ['http500', '2'], ['slow', '800', '2']];
+
 const isDismiss = (a: string[]) => (a[0] === 'press' && a.length === 2 && a[1] === 'Escape') || a[0] === 'click-outside';
 
 function avoidMatcher(rules: string[]) {
