@@ -7,7 +7,7 @@ const DEFAULT_FUZZ: FuzzConfig['fuzz'] = {
   steps: 50,
   seed: 1,
   doc: 'welcome',
-  weights: { click: 5, type: 5, press: 4, select: 2, paste: 1, hover: 1, undo: 1, redo: 1, dismiss: 2, macro: 1 },
+  weights: { click: 5, type: 5, press: 4, select: 2, paste: 1, hover: 1, undo: 1, redo: 1, dismiss: 2, macro: 1, fault: 0 },
   avoid: [],
   extraClickRoles: ['cell', 'columnheader', 'paragraph', 'heading', 'listitem'],
   overlayRoles: ['dialog', 'alertdialog', 'listbox', 'menu', 'tooltip'],
@@ -16,7 +16,18 @@ const DEFAULT_FUZZ: FuzzConfig['fuzz'] = {
   outsidePoint: [2, 2],
   editorTarget: 'textbox',
   historyLimit: 400,
+  strict: false,
+  quiesce: { minMs: 50, maxMs: 1000, capMs: 2000 },
+  clockStepMs: 0,
+  workers: 1,
+  faultUrls: ['/api/'],
   shrink: { maxRuns: 80, maxSeconds: 180 },
+};
+
+const DEFAULT_LAYOUT: FuzzConfig['layout'] = {
+  checks: ['overflow', 'zero-size', 'occluded', 'broken-image', 'clipped-label', 'contrast'],
+  minContrast: 4.5,
+  allow: [],
 };
 
 export function findConfig(cwd = process.cwd()): string {
@@ -40,11 +51,13 @@ export async function loadConfig(file = findConfig()): Promise<FuzzConfig & { ro
     viewport: { width: 1280, height: 800 },
     allowlist: [],
     macros: {},
+    perf: {},
     fixturesDir: 'fixtures',
     flowsDir: 'fuzz/flows',
     reproDir: 'repro',
     ...u,
-    fuzz: { ...DEFAULT_FUZZ, ...u.fuzz, weights: { ...DEFAULT_FUZZ.weights, ...u.fuzz?.weights }, shrink: { ...DEFAULT_FUZZ.shrink, ...u.fuzz?.shrink } },
+    fuzz: { ...DEFAULT_FUZZ, ...u.fuzz, weights: { ...DEFAULT_FUZZ.weights, ...u.fuzz?.weights }, shrink: { ...DEFAULT_FUZZ.shrink, ...u.fuzz?.shrink }, quiesce: { ...DEFAULT_FUZZ.quiesce, ...u.fuzz?.quiesce } },
+    layout: { ...DEFAULT_LAYOUT, ...u.layout },
   } as FuzzConfig & { root: string };
   cfg.fixturesDir = abs(cfg.fixturesDir);
   cfg.flowsDir = abs(cfg.flowsDir);

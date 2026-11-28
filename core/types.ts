@@ -10,11 +10,19 @@ export interface AdapterCtx {
   context: BrowserContext;
   baseURL: string;
   fixturesDir: string;
+  /**
+   * Isolation key for backend state: the CLI session id, or a per-worker id in
+   * `fz fuzz --workers N`. Adapters for apps with tenant-scoped test endpoints
+   * pass it through so parallel agents/workers never share data.
+   */
+  tenant: string;
 }
 
 /** Teleports: get the app into a known state cheaply (no UI clicking). */
 export interface AppAdapter {
   name: string;
+  /** True if login/seed/reset scope state by `ctx.tenant`, making parallel workers safe on one backend. */
+  isolated?: boolean;
   login(ctx: AdapterCtx): Promise<void>;
   /** Seed fixtures. `name` selects one fixture; omitted = all. */
   seed(ctx: AdapterCtx, name?: string): Promise<void>;
@@ -51,7 +59,7 @@ export interface Macro {
 
 export type ActionKind =
   | 'click' | 'type' | 'press' | 'hover' | 'select' | 'paste'
-  | 'undo' | 'redo' | 'dismiss' | 'macro';
+  | 'undo' | 'redo' | 'dismiss' | 'macro' | 'fault';
 
 export interface FuzzOptions {
   steps: number;
@@ -73,9 +81,54 @@ export interface FuzzOptions {
   editorTarget: string;
   /** Max undo/redo presses when unwinding history. */
   historyLimit: number;
-  /** Per-action timeout in ms. A timed-out action is logged as skipped, not a failure. */
+  /**
+   * After each action, wait for app timers with delays in [min, max] ms and in-flight
+   * requests to drain (capped at capMs), so timer-driven work is deterministic per step.
+   * capMs 0 disables. timeScale (<1) shortens those timers (a 300ms debounce at 0.2 fires
+   * after 60ms) for throughput; ordering is kept but real-time races are compressed. Default 1.
+   */
+  quiesce: { minMs: number; maxMs: number; capMs: number; timeScale?: number };
+  /**
+   * Clock jump: Date.now() keeps flowing but jumps forward this many ms at each step
+   * boundary. Set it above the app's time windows (ProseMirror groups undo history within
+   * 500ms) so edits from different steps never merge, whatever the machine speed. 0 = off.
+   */
+  clockStepMs: number;
+  /** Per-action timeout in ms. A timed-out action is skipped, unless `strict`. */
   actionTimeout: number;
+  /** Fail (invariant `actionability`) when an action times out instead of skipping it. */
+  strict: boolean;
+  /** Parallel workers for `fz fuzz` (one browser, one context + tenant each). */
+  workers: number;
+  /** Per-worker base URLs for apps without tenant isolation (one app instance per worker). */
+  workerBaseURLs?: string[];
+  /** Request URL regexes that `fault` actions may break (offline / HTTP 500 / slow). */
+  faultUrls: string[];
   shrink: { maxRuns: number; maxSeconds: number };
+}
+
+export type LayoutCheck = 'overflow' | 'zero-size' | 'occluded' | 'broken-image' | 'clipped-label' | 'contrast';
+export interface LayoutOptions {
+  /** Checks run by `fz check` and after every fuzz step. Empty disables. */
+  checks: LayoutCheck[];
+  /** WCAG AA: 4.5 normal text (large text uses 3). */
+  minContrast: number;
+  /** Issue-message regexes to ignore (known, accepted issues). */
+  allow: string[];
+}
+
+/** Opt-in budgets; unset = not checked. Timing budgets should be generous: CI machines vary. */
+export interface PerfBudgets {
+  /** Wall time for one action incl. the page settling. */
+  actionMs?: number;
+  /** Longest main-thread task (PerformanceObserver 'longtask'). */
+  longTaskMs?: number;
+  /** Cumulative layout shift per page load. */
+  cls?: number;
+  /** JS heap growth after GC over an undo segment (Chromium only). */
+  heapGrowthMB?: number;
+  /** Time for AppAdapter.settle() (save persistence). */
+  settleMs?: number;
 }
 
 export interface FuzzConfig {
@@ -90,11 +143,13 @@ export interface FuzzConfig {
   allowlist: AllowRule[];
   macros: Record<string, Macro>;
   fuzz: FuzzOptions;
+  layout: LayoutOptions;
+  perf: PerfBudgets;
   /** Prod-bundle leak check: build, then grep outDir for forbidden strings. */
   prodCheck?: { build: string; outDir: string; forbid: string[] };
 }
 
-export type UserConfig = Omit<Partial<FuzzConfig>, 'fuzz'> & { baseURL: string; app: AppAdapter; fuzz?: Partial<FuzzOptions> };
+export type UserConfig = Omit<Partial<FuzzConfig>, 'fuzz' | 'layout'> & { baseURL: string; app: AppAdapter; fuzz?: Partial<FuzzOptions>; layout?: Partial<LayoutOptions> };
 
 export function defineConfig(c: UserConfig): UserConfig {
   return c;

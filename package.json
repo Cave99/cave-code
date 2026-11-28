@@ -4,16 +4,23 @@
   "private": true,
   "type": "module",
   "description": "Stack-agnostic UI fuzzing harness: a token-cheap CLI for agents plus a seeded mechanical fuzzer.",
-  "bin": { "fz": "bin/fz.js" },
-  "workspaces": ["examples/*"],
+  "bin": {
+    "fz": "bin/fz.js"
+  },
+  "workspaces": [
+    "examples/*"
+  ],
   "scripts": {
     "fz": "node bin/fz.js",
     "demo": "npm run dev -w examples/demo-notes",
     "fuzz": "node bin/fz.js fuzz",
     "check:prod": "node bin/fz.js check-prod",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --test --disable-warning=ExperimentalWarning tests/*.test.ts"
   },
-  "engines": { "node": ">=22.18" },
+  "engines": {
+    "node": ">=22.18"
+  },
   "dependencies": {
     "playwright": "1.63.0"
   },

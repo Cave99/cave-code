@@ -16,8 +16,19 @@ export default defineConfig({
     // Navigation away from the doc under test ends the run's undo segment; keep the fuzzer on one doc.
     avoid: ['button "Log out"', 'button "New note"', 'link'],
     roundTripEvery: 25,
+    workers: 4,
+    // Jump Date.now() 1s per step: ProseMirror's 500ms undo-grouping window then splits
+    // history at step boundaries identically on every machine.
+    clockStepMs: 1000,
+    // Autosave debounce 300ms -> 60ms while fuzzing: ~3x throughput, same ordering.
+    quiesce: { minMs: 50, maxMs: 1000, capMs: 2000, timeScale: 0.2 },
+    // Network faults (offline / 500 / slow) on the app's API: the app must recover by itself.
+    weights: { fault: 1 },
     editorTarget: 'textbox "Note body"',
   },
+  // Budgets are deliberately generous: they catch regressions (a 1s main-thread freeze,
+  // a leak), not normal CI jitter.
+  perf: { actionMs: 2500, longTaskMs: 300, cls: 0.25, heapGrowthMB: 40, settleMs: 4000 },
   allowlist: [
     // Vite dev client noise; nothing app-specific is expected.
     { kind: 'console', match: '\\[vite\\]', reason: 'dev server chatter' },

@@ -21,13 +21,16 @@ TableKit, TaskList/TaskItem). Node `http` server (`server.mjs`) with no framewor
 (marks, headings, lists, task lists, tables), use the Block-type dropdown, the `/` slash menu,
 the Link dialog and the Help tooltip, create a note, switch notes, and log out.
 
-**Auth.** Cookie session (`sid`, HttpOnly). Password login: `POST /api/login` with `demo`/`demo-password`.
-The cheapest reliable test path is `POST /api/test/login`, which sets the cookie with no password.
-It exists only in dev or when `TEST_ENDPOINTS=1`. The app adapter calls it through the browser
-context's request API, so the page shares the cookie jar. No SSO, magic link or MFA.
+**Auth.** Cookie session (`sid`, HttpOnly). Password login: `POST /api/login` with `demo`/`demo-password`
+(tenant `default`). The cheapest reliable test path is `POST /api/test/login {tenant}`, which sets a cookie bound
+to that tenant with no password. It exists only in dev or when `TEST_ENDPOINTS=1`. The adapter (`httpApp`) calls
+it through the browser context's request API, so the page shares the cookie jar. The UI form path and the saved
+`storageState` path (`fz auth-save`) were both verified too. No SSO, magic link or MFA.
 
-**Data.** In-memory store. `POST /api/test/reset` clears it and `POST /api/test/seed {docs:[...]}` loads fixtures
-from `fixtures/*.json` (`{id, title, content}`). Both are dev/test-only. Restarting the server also resets everything.
+**Data.** In-memory store, **scoped per tenant**. `POST /api/test/reset {tenant}` clears one tenant and
+`POST /api/test/seed {docs:[...], tenant}` loads fixtures from `fixtures/*.json` (`{id, title, content}`). Both
+are dev/test-only. Each CLI session and each fuzz worker uses its own tenant, so parallel runs never race on data
+(the adapter declares `isolated: true`). Restarting the server resets everything.
 
 **Rich text editor.**
 - Library: Tiptap v3, which is ProseMirror underneath. Mounted with `new Editor({element})` into a plain div.
@@ -41,8 +44,9 @@ from `fixtures/*.json` (`{id, title, content}`). Both are dev/test-only. Restart
 
 **Persistence.** The editor's `getJSON()` (ProseMirror JSON) plus the title, sent as
 `PUT /api/docs/:id` and autosaved with a 300ms debounce. Status shows in `role=status`
-(`Unsaved` → `Saving…` → `Saved`). Pending saves are flushed with a `keepalive` fetch on `pagehide`.
-No server-side transform. The adapter's `settle()` waits for the status to read `Saved`.
+(`Unsaved` → `Saving…` → `Saved`, or `Offline, retrying…` / `Save failed, retrying…`). Failed saves stay
+dirty and retry with capped backoff (500ms → 2s) and on the `online` event. Pending saves are flushed with a
+`keepalive` fetch on `pagehide`. No server-side transform. `settle()` waits for the status to read `Saved`.
 
 **Noise / allowlist** (see `fuzz.config.ts`):
 - `console` matching `[vite]`: dev-server chatter. Allowlisted defensively; it never fired in runs.
@@ -61,6 +65,17 @@ No server-side transform. The adapter's `settle()` waits for the status to read 
   - The sidebar `<li>` wrappers are `listitem`, which is why `fuzz.extraClickRoles` only applies
     inside the editor.
 - No elements needed a `data-testid`, and no clickable-but-unnamed elements were found.
+- `fz layout` on all three pages: clean after the contrast fix.
+
+**Bugs the harness found in this app (all fixed, each with a shrunk repro):**
+1. Link dialog stuck open after clicking its heading and pressing Escape: the key handler was scoped to the dialog (overlay-hygiene).
+2. Edits lost when navigating within the 300ms autosave debounce: no flush on `pagehide`.
+3. Redo with an empty editor history fell through to Chrome's native undo, editing the Title field and stealing focus (undo-all).
+4. Unhandled rejection on the 401 redirect.
+5. Save status text `#888` on white: 3.54:1 contrast, below WCAG AA 4.5:1 (layout/contrast).
+6. Offline or 5xx save: an unhandled `Failed to fetch`; one failed save left a rejected promise that broke every later
+   save; a 5xx was treated as success, and edits were lost on reload (no-errors/settle, via `fault`).
+Minor, not fixed: the Block-type listbox highlights "Paragraph" even when the block is a heading.
 
 **Blockers:** none. Local auth exists, seed/reset exist, and the editor is reachable through a gated handle.
 
