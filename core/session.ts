@@ -26,6 +26,8 @@ export interface Result {
   assertion?: boolean;
   /** The argv that failed (inside a macro: the failing step). */
   failedArgv?: string[];
+  /** The command never finished; the watchdog gave up on it. */
+  hung?: boolean;
 }
 export type Cfg = FuzzConfig & { root: string };
 
@@ -212,9 +214,16 @@ export class Session {
       // --diff on an action: snapshot before, report only what appeared/disappeared after.
       const diffAction = !!v.diff && (!!macro || !!spec?.logged);
       const before = diffAction ? await inspect(this.page, {}) : null;
-      let r: Result;
-      if (macro) r = await this.runMacro(name, pos, o);
-      else r = await this.exec(name, pos, v as Record<string, unknown>, o);
+      // Watchdog: a browser call that never returns (e.g. input lost during a navigation)
+      // must become a reported failure, not a hung run. Macros run their steps under it.
+      const work = macro ? this.runMacro(name, pos, o) : this.exec(name, pos, v as Record<string, unknown>, o);
+      const limit = this.cfg.fuzz.commandTimeout;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const r: Result = macro || !limit ? await work : await Promise.race([
+        work,
+        new Promise<Result>((res) => { timer = setTimeout(() => res({ ok: false, text: `error: ${name} did not finish within ${limit}ms (browser stopped responding: watchdog)`, errors: [`${name} timed out (watchdog)`], hung: true }), limit); }),
+      ]).finally(() => clearTimeout(timer));
+      if (r.hung) work.catch(() => {}); // abandoned: Playwright can't cancel it
       if (before && r.ok) {
         const after = await inspect(this.page, {});
         this.lastItems = after;
@@ -411,7 +420,13 @@ export class Session {
           tgt = [formatTarget(d)];
         }
         const text = pos[pos.length - 1];
-        await page.keyboard.type(text);
+        // Enter can follow a focused link. Typing on while the document swaps loses an
+        // Input.insertText that Chromium never acknowledges (Playwright then waits forever),
+        // so press Enter on its own and let any navigation settle before typing the rest.
+        for (const part of text.split(/(\n)/)) {
+          if (part === '\n') { await page.keyboard.press('Enter'); await this.quiet(); }
+          else if (part) await page.keyboard.type(part);
+        }
         await this.quiet();
         this.record(argvOf('type', [...tgt, text]), o);
         return this.notice({ ok: true, text: 'ok' });

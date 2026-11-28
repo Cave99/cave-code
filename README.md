@@ -41,7 +41,8 @@ off, and why.
 
 Every check can run at every viewport preset (`--viewport all`; defaults `desktop` 1280x800, `mobile` 375x812).
 
-Network faults (`offline`, `http500`, `slow`) are fuzz actions too. The app must recover by itself. Form fields get
+Every command runs under a watchdog (`fuzz.commandTimeout`, 20s): a browser call that never returns is reported,
+not waited on forever. Network faults (`offline`, `http500`, `slow`) are fuzz actions too. The app must recover by itself. Form fields get
 hostile input (injection, bidi, numeric edges, 20k-char pastes). `--navigation follow` fuzzes multi-page workflows.
 
 ## Layout

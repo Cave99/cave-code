@@ -17,6 +17,7 @@ const DEFAULT_FUZZ: FuzzConfig['fuzz'] = {
   editorTarget: 'textbox',
   historyLimit: 400,
   strict: false,
+  commandTimeout: 20000,
   quiesce: { minMs: 50, maxMs: 1000, capMs: 2000 },
   clockStepMs: 0,
   viewports: ['desktop'],

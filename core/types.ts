@@ -141,6 +141,8 @@ export interface FuzzOptions {
   returnOn: string;
   /** Viewport presets each fuzz seed runs at (`--viewport name|all` overrides). */
   viewports: string[];
+  /** Hard deadline for any single command (watchdog against browser calls that never return). 0 = off. */
+  commandTimeout: number;
   /** Per-action timeout in ms. A timed-out action is skipped, unless `strict`. */
   actionTimeout: number;
   /** Fail (invariant `actionability`) when an action times out instead of skipping it. */
