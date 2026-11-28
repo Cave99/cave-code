@@ -108,7 +108,7 @@ the harness waits out app timers per step (quiescence), `Date.now()` jumps per s
 are picked by rendezvous hashing. Checked after every step: no new errors, `editor-check`, `layout`, perf
 budgets, and after Escape or an outside click that the overlay is gone and Tab moves focus. At the end (and every
 `roundTripEvery` steps): undo-all → initial state, redo-all → head of history, heap growth, save settles, and
-save → reload → equal (editor state **and** `fuzz.persist` fields, e.g. a title). Form fields get hostile input
+save → reload → equal (editor state **and** `fuzz.persist` fields: values, checked/selected/pressed state). Form fields get hostile input
 (injection, bidi, numbers, 20k-char pastes). An XSS canary fails the run if any payload executes. `--strict` fails
 actions that time out instead of skipping them. `--navigation follow` explores multi-page workflows instead of
 returning to the doc.

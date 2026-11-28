@@ -251,10 +251,11 @@ export async function runLocal(name: string, args: string[], configFile: string)
 
 /** Sharing one non-isolated backend between workers lets them reset each other's data. */
 export function workerIsolationError(cfg: Pick<Cfg, 'app' | 'fuzz'>, n: number): string | null {
-  const nURLs = cfg.fuzz.workerBaseURLs?.length ?? 0;
+  // Distinct URLs: four copies of one URL are still one shared backend.
+  const nURLs = new Set(cfg.fuzz.workerBaseURLs ?? []).size;
   if (n <= 1 || cfg.app.isolated || nURLs >= n) return null;
   return nURLs
-    ? `--workers ${n} but only ${nURLs} fuzz.workerBaseURLs and the app adapter is not isolated: workers would share (and reset) one backend. Add URLs, lower --workers, or make the adapter tenant-isolated.`
+    ? `--workers ${n} but only ${nURLs} distinct fuzz.workerBaseURLs and the app adapter is not isolated: workers would share (and reset) one backend. Add URLs, lower --workers, or make the adapter tenant-isolated.`
     : `--workers ${n} needs isolated backend state: set isolated: true on the app adapter (tenant-scoped login/seed/reset), or fuzz.workerBaseURLs (one app instance per worker)`;
 }
 
@@ -273,7 +274,7 @@ export function coverage(cfg: Cfg): { on: string[]; off: string[] } {
   const perf = Object.entries(cfg.perf).filter(([, v]) => v !== undefined).map(([k]) => k);
   if (perf.length) on.push(`perf(${perf.join(',')})`); else off.push('perf (no budgets)');
   const checks = Object.entries(cfg.checks);
-  if (checks.length) on.push(`outcome checks: ${checks.length} (${checks.filter(([, c]) => c.fuzz).length} in fuzz pool)`);
+  if (checks.length) on.push(`outcome checks: ${checks.length} defined (all run by \`fz checks\`), ${checks.filter(([, c]) => c.fuzz).length} replayed mid-fuzz`);
   else off.push('outcome checks (none defined: green means "nothing crashed", not "right result")');
   if (cfg.fuzz.weights.fault) on.push('fault-injection'); else off.push('fault-injection (weights.fault = 0)');
   return { on, off };

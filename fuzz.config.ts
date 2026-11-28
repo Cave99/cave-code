@@ -17,7 +17,7 @@ export default defineConfig({
     avoid: ['button "Log out"', 'button "New note"', 'link'],
     roundTripEvery: 25,
     // Saved outside the editor JSON: must survive save + reload too.
-    persist: ['textbox "Title"'],
+    persist: ['textbox "Title"', 'checkbox "Pinned"'],
     workers: 4,
     // Jump Date.now() 1s per step: ProseMirror's 500ms undo-grouping window then splits
     // history at step boundaries identically on every machine.
@@ -63,6 +63,10 @@ export default defineConfig({
       description: 'Ticking a task survives reload',
       // Not fuzz: true: a click *toggles*, so from a random state the expectation could be wrong.
       steps: [`click 'checkbox "Task item checkbox for A task"'`, 'settle', 'reload', `expect 'checkbox "Task item checkbox for A task"' checked`],
+    },
+    'pin-persists': {
+      description: 'Pinning a note survives reload',
+      steps: [`click 'checkbox "Pinned"'`, 'settle', 'reload', `expect 'checkbox "Pinned"' checked`],
     },
     'add-row-persists': {
       description: 'Adding a table row keeps the new row after reload',

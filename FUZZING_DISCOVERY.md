@@ -86,7 +86,9 @@ dirty and retry with capped backoff (500ms → 2s) and on the `online` event. Pe
 Minor, not fixed: the Block-type listbox highlights "Paragraph" even when the block is a heading.
 
 **Outcome checks** (`fuzz.config.ts` → `checks`, run by `fz checks`): `title-persists`, `task-toggle-persists`,
-`add-row-persists`, `new-note-listed`. The title lives outside the editor JSON, so before `fuzz.persist` and these
+`pin-persists`, `add-row-persists`, `new-note-listed`. `fuzz.persist` covers the Title and the "Pinned" checkbox by
+state: a server that dropped the checkbox once passed (its `value` is "on" either way) and now fails round-trip with
+`$.fields.checkbox "Pinned".checked: true -> false`, shrunk to one click. The title lives outside the editor JSON, so before `fuzz.persist` and these
 checks, a server that acknowledged saves but dropped title changes passed every fuzz run. It now fails both
 `fz checks` (expected "Quarterly plan", got "Welcome") and the fuzzer's round-trip (`$.fields.textbox "Title"`).
 

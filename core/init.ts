@@ -62,8 +62,13 @@ export default defineConfig({
 
 export function init(args: string[]): Result {
   const { values: v } = parseArgs({ args, options: { url: { type: 'string' }, force: { type: 'boolean' }, json: { type: 'boolean' } }, strict: true });
-  const file = path.resolve('fuzz.config.ts');
-  if (fs.existsSync(file) && !v.force) return { ok: false, text: 'fuzz.config.ts exists (use --force to overwrite)', errors: ['exists'] };
+  // A .ts file is CommonJS unless package.json says "type": "module"; .mts is ESM everywhere.
+  let esm = false;
+  try { esm = JSON.parse(fs.readFileSync('package.json', 'utf8')).type === 'module'; } catch {}
+  const name = esm ? 'fuzz.config.ts' : 'fuzz.config.mts';
+  const file = path.resolve(name);
+  const existing = ['fuzz.config.ts', 'fuzz.config.mts', 'fuzz.config.js', 'fuzz.config.mjs'].find((f) => fs.existsSync(f));
+  if (existing && !v.force) return { ok: false, text: `${existing} exists (use --force to overwrite)`, errors: ['exists'] };
   fs.writeFileSync(file, TEMPLATE(v.url ?? 'http://localhost:3000'));
   fs.mkdirSync('fixtures', { recursive: true });
   fs.mkdirSync(path.join('fuzz', 'flows'), { recursive: true });
@@ -75,9 +80,9 @@ export function init(args: string[]): Result {
   return {
     ok: true,
     text: [
-      'wrote fuzz.config.ts, fixtures/welcome.json, fuzz/flows/; .fz/ and repro/ gitignored',
+      `wrote ${name}${esm ? '' : ' (.mts: ESM even though package.json is not "type": "module")'}, fixtures/welcome.json, fuzz/flows/; .fz/ and repro/ gitignored`,
       'next:',
-      '  1. fill the TODOs in fuzz.config.ts (auth, reset/seed, doc URL, saved indicator)',
+      `  1. fill the TODOs in ${name} (auth, reset/seed, doc URL, saved indicator)`,
       '  2. expose window.__EDITOR__ behind your dev flag (see adapters/editor/tiptap.ts)',
       '  3. fz login && fz reset && fz seed && fz open-doc welcome && fz inspect',
       '  4. add outcome checks (what users must see), then: fz checks',

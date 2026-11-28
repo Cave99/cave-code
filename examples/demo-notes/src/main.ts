@@ -86,13 +86,16 @@ async function renderDoc(id: string) {
   nav.append(h('h2', {}, 'Notes'), list, newBtn, logout, navError);
 
   const title = h('input', { 'aria-label': 'Title', value: doc.title });
+  const pin = h('input', { type: 'checkbox' });
+  pin.checked = !!doc.pinned;
+  const pinLabel = h('label', { class: 'pin' }, pin, 'Pinned');
   const status = h('span', { role: 'status', class: 'status' }, 'Saved');
   let version: number = doc.version;
   let conflicted = false;
   const banner = h('div', { class: 'conflict', hidden: '' });
   const toolbar = h('div', { role: 'toolbar', 'aria-label': 'Formatting' });
   const mount = h('div', { class: 'editor' });
-  app.replaceChildren(nav, h('main', {}, h('header', {}, title, status), banner, toolbar, mount));
+  app.replaceChildren(nav, h('main', {}, h('header', {}, title, pinLabel, status), banner, toolbar, mount));
   function showConflict() {
     conflicted = true;
     clearTimeout(timer);
@@ -125,7 +128,7 @@ async function renderDoc(id: string) {
     if (!dirty) return;
     dirty = false;
     status.textContent = 'Saving…';
-    inflight = api(`/api/docs/${id}`, { method: 'PUT', body: JSON.stringify({ title: title.value, content: editor.getJSON(), baseVersion: version }) });
+    inflight = api(`/api/docs/${id}`, { method: 'PUT', body: JSON.stringify({ title: title.value, pinned: pin.checked, content: editor.getJSON(), baseVersion: version }) });
     try {
       const r = (await inflight) as { version: number };
       version = r.version;
@@ -144,12 +147,13 @@ async function renderDoc(id: string) {
   }
   window.addEventListener('online', () => { if (dirty && !conflicted) { clearTimeout(retryTimer); save(); } });
   title.addEventListener('input', scheduleSave);
+  pin.addEventListener('change', scheduleSave);
   // Flush a pending debounced save when leaving the page; otherwise edits made
   // within the debounce window are silently lost (found while triaging fz seed 30).
   window.addEventListener('pagehide', () => {
     if (!dirty || conflicted) return;
     clearTimeout(timer);
-    fetch(`/api/docs/${id}`, { method: 'PUT', keepalive: true, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: title.value, content: editor.getJSON(), baseVersion: version }) });
+    fetch(`/api/docs/${id}`, { method: 'PUT', keepalive: true, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: title.value, pinned: pin.checked, content: editor.getJSON(), baseVersion: version }) });
   });
 
   // --- slash command menu ---

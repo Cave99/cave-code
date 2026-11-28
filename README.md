@@ -34,14 +34,15 @@ off, and why.
 | `perf-*`: long tasks, CLS, action latency (per step); heap growth, save latency (per segment) | opt-in budgets |
 | `overlay-hygiene`: Escape / outside click closes dialogs, listboxes, menus, tooltips; Tab isn't trapped | after dismissals |
 | `undo-all` / `redo-all`: back to the initial state / head of history | end of each segment |
-| `settle`, `round-trip`: the save completes; save → reload → equal (editor state and `fuzz.persist` fields) | every N steps, end |
+| `settle`, `round-trip`: the save completes; save → reload → equal (editor state, and `fuzz.persist` fields by user-visible state: text, checked, selected options, ARIA pressed/selected) | every N steps, end |
 | `xss`: hostile input in any field executed script (canary payloads) | every step, after reloads |
 | `actionability` (`--strict`): a visible target can't be clicked (covered, unstable) | every step |
 | `lost-update` / `collab-converge` (`--collab`): two users on one doc; nobody loses work silently; both converge | end of run |
 
 Every check can run at every viewport preset (`--viewport all`; defaults `desktop` 1280x800, `mobile` 375x812).
 
-Network faults (`offline`, `http500`, `slow`) are fuzz actions too. The app must recover by itself. Form fields get
+Every command runs under a watchdog (`fuzz.commandTimeout`, 20s): a browser call that never returns is reported,
+not waited on forever. Network faults (`offline`, `http500`, `slow`) are fuzz actions too. The app must recover by itself. Form fields get
 hostile input (injection, bidi, numeric edges, 20k-char pastes). `--navigation follow` fuzzes multi-page workflows.
 
 ## Layout
@@ -69,7 +70,8 @@ Node 22.6–22.17 works through an automatic `--experimental-strip-types` re-exe
 
 ## Porting to another repo
 1. `npm i -D github:Cave99/cave-code` (builds to JS on install; runs on Node 22.6+), then `npx fz init --url <app>`.
-   Your `fuzz.config.ts` imports `{ defineConfig, httpApp, tiptap } from 'fz'`. Vendoring `core/` + `adapters/` also works.
+   Your config imports `{ defineConfig, httpApp, tiptap } from 'fz'`. In a CommonJS package `init` writes
+   `fuzz.config.mts` (ESM regardless of `"type"`). Vendoring `core/` + `adapters/` also works.
 2. Fill in the generated `fuzz.config.ts` (it uses `httpApp`, so usually no adapter code):
    - **auth:** a test endpoint (`{ post: '/api/test/login' }`), a UI form (`{ form: {...} }`), or SSO/MFA via a
      saved session: log in once with the CLI, then `fz auth-save .fz/auth.json`, and use `{ storageState: '.fz/auth.json' }`.

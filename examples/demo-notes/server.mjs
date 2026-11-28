@@ -91,6 +91,7 @@ async function api(req, res, url) {
       // work (found by fz fuzz --collab: silent lost updates between two users).
       if (body.baseVersion !== doc.version) return json(res, 409, { error: 'conflict', version: doc.version });
       if (typeof body.title === 'string') doc.title = body.title;
+      if (typeof body.pinned === 'boolean') doc.pinned = body.pinned;
       if (body.content) doc.content = body.content;
       doc.version++;
       doc.updatedAt = Date.now();
