@@ -7,13 +7,18 @@ import { execSync } from 'node:child_process';
 import type { AdapterCtx, AppAdapter } from '../../core/types.ts';
 import { locate, parseTarget } from '../../core/inspect.ts';
 
-type Req = { post: string; data?: unknown } | { get: string };
+type Req = ({ post: string; data?: unknown } | { get: string }) & { headers?: Record<string, string> };
 type Cmd = { command: string };
 
 export interface HttpAppSpec {
   name: string;
   /** Set when login/seed/reset honour {tenant}: enables parallel workers/sessions on one backend. */
   isolated?: boolean;
+  /**
+   * Send the tenant as this header on EVERY request from the browser context (page
+   * fetches included), for backends that scope data by header, e.g. 'X-Tenant'.
+   */
+  tenantHeader?: string;
   login:
     | Req
     | { storageState: string }
@@ -33,9 +38,10 @@ const sub = (v: unknown, vars: Record<string, string>): unknown =>
 
 async function request(ctx: AdapterCtx, r: Req, label: string) {
   const vars = { tenant: ctx.tenant };
+  const headers = r.headers ? (sub(r.headers, vars) as Record<string, string>) : undefined;
   const res = 'post' in r
-    ? await ctx.context.request.post(sub(r.post, vars) as string, { data: sub(r.data ?? { tenant: '{tenant}' }, vars) })
-    : await ctx.context.request.get(sub(r.get, vars) as string);
+    ? await ctx.context.request.post(sub(r.post, vars) as string, { data: sub(r.data ?? { tenant: '{tenant}' }, vars), headers })
+    : await ctx.context.request.get(sub(r.get, vars) as string, { headers });
   if (!res.ok()) throw new Error(`${label}: ${'post' in r ? r.post : r.get} -> ${res.status()} (app running in dev/test mode at ${ctx.baseURL}?)`);
 }
 
@@ -60,6 +66,7 @@ export function httpApp(spec: HttpAppSpec): AppAdapter {
     name: spec.name,
     isolated: spec.isolated,
     async login(ctx) {
+      if (spec.tenantHeader) await ctx.context.setExtraHTTPHeaders({ [spec.tenantHeader]: ctx.tenant });
       const l = spec.login;
       if ('storageState' in l) {
         // Captured once with `fz auth-save` after a real (SSO/MFA) login.
@@ -80,12 +87,15 @@ export function httpApp(spec: HttpAppSpec): AppAdapter {
       } else await request(ctx, l, 'login');
     },
     async reset(ctx) {
+      // reset/seed may run before login: make sure the tenant header is already in place.
+      if (spec.tenantHeader) await ctx.context.setExtraHTTPHeaders({ [spec.tenantHeader]: ctx.tenant });
       if (!spec.reset) return;
       if ('command' in spec.reset) command(ctx, spec.reset);
       else await request(ctx, spec.reset, 'reset');
     },
     async seed(ctx, name) {
       const sd = spec.seed;
+      if (spec.tenantHeader) await ctx.context.setExtraHTTPHeaders({ [spec.tenantHeader]: ctx.tenant });
       if (!sd) return;
       if ('command' in sd) return command(ctx, sd, name ? { FZ_FIXTURE: name } : {});
       await request(ctx, { post: sd.post, data: { [sd.key ?? 'docs']: fixtures(ctx.fixturesDir, name), tenant: ctx.tenant } }, 'seed');

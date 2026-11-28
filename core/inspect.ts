@@ -72,12 +72,17 @@ export function parseTarget(s: string): Desc | null {
   return { role, name: name ? JSON.parse(`"${name}"`) : '', nth: nth ? Number(nth) - 1 : 0, frame: fr };
 }
 
-export function locate(page: Page, d: Desc): Locator {
+/** Every element matching a target, ignoring its #n index. */
+export function locateAll(page: Page, d: Desc): Locator {
   const root: Page | Frame = d.frame ? page.frames()[d.frame] : page;
   if (!root) throw new Error(`frame ${d.frame} not found`);
-  if (d.tid) return root.getByTestId(d.tid).nth(d.tidNth ?? 0);
+  if (d.tid) return root.getByTestId(d.tid);
+  return d.name ? root.getByRole(d.role as never, { name: d.name, exact: true }) : root.getByRole(d.role as never);
+}
+
+export function locate(page: Page, d: Desc): Locator {
   // Nameless targets are counted among all elements of that role, matching snapshot order.
-  return (d.name ? root.getByRole(d.role as never, { name: d.name, exact: true }) : root.getByRole(d.role as never)).nth(d.nth);
+  return locateAll(page, d).nth(d.tid ? d.tidNth ?? 0 : d.nth);
 }
 
 /** Snapshot + resolve each node to a stable semantic descriptor. */

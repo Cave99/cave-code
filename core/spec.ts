@@ -27,7 +27,9 @@ export const COMMANDS: CmdSpec[] = [
   { name: 'errors', args: '', desc: 'Page errors since last call (allowlist applied)', example: 'fz errors', group: 'look' },
   { name: 'screenshot', args: '[path]', desc: 'Save a PNG; prints its path', example: 'fz screenshot', group: 'look', opts: { full: { type: 'boolean', desc: 'full page' } } },
   { name: 'check', args: '', desc: 'Drain errors + editor-check + layout + perf budgets; lists open overlays', example: 'fz check', group: 'look' },
-  { name: 'layout', args: '', desc: 'Visual sanity: overflow, zero-size/occluded controls, broken images, clipped labels, contrast', example: 'fz layout', group: 'look' },
+  { name: 'layout', args: '', desc: 'Visual sanity: overflow, zero-size/occluded controls, broken images, clipped labels, contrast', example: 'fz layout --viewports', group: 'look', opts: { viewports: { type: 'boolean', desc: 'sweep every viewport preset, then restore' } } },
+  { name: 'viewport', args: '[preset|WxH]', desc: 'Show or set the viewport (presets from config: desktop, mobile, ...)', example: 'fz viewport mobile', group: 'act', logged: true },
+  { name: 'config', args: '', desc: 'Effective config after defaults (what fz will actually use)', example: 'fz config', group: 'look', local: true },
   { name: 'perf', args: '', desc: 'Last action time, long tasks since last call, CLS, JS heap after GC', example: 'fz perf', group: 'look' },
   { name: 'goto', args: '<url|path>', desc: 'Navigate (relative to baseURL)', example: 'fz goto /doc/welcome', group: 'act', logged: true },
   { name: 'click', args: '<target>', desc: 'Click element', example: 'fz click e12', group: 'act', logged: true },
@@ -49,7 +51,7 @@ export const COMMANDS: CmdSpec[] = [
   { name: 'log', args: '', desc: 'Numbered action log of this session', example: 'fz log --last 10', group: 'flows', opts: { last: { type: 'string', desc: 'only last N' } } },
   { name: 'flow-save', args: '<name>', desc: 'Save logged actions as a reusable command', example: 'fz flow-save add-row --from 3 --param text=hello', group: 'flows', opts: { from: { type: 'string', desc: 'first log index (default 1)' }, to: { type: 'string', desc: 'last log index' }, param: { type: 'string', desc: 'name=literal -> {name}; repeatable' }, desc: { type: 'string', desc: 'description' }, fuzz: { type: 'boolean', desc: 'add to fuzz action pool' } } },
   { name: 'flows', args: '', desc: 'List macros and saved flows', example: 'fz flows', group: 'flows' },
-  { name: 'fuzz', args: '', desc: 'Seeded mechanical fuzz run; writes repro/ and exits 1 on failure', example: 'fz fuzz --steps 50 --seed 7', group: 'run', local: true, opts: { steps: { type: 'string', desc: 'step budget' }, seed: { type: 'string', desc: 'rng seed' }, doc: { type: 'string', desc: 'start doc' }, 'no-shrink': { type: 'boolean', desc: 'skip shrinking' }, runs: { type: 'string', desc: 'consecutive seeds to try' }, workers: { type: 'string', desc: 'parallel workers (one browser, isolated contexts+tenants)' }, strict: { type: 'boolean', desc: 'fail on action timeouts instead of skipping' } } },
+  { name: 'fuzz', args: '', desc: 'Seeded mechanical fuzz run; writes repro/ and exits 1 on failure', example: 'fz fuzz --steps 50 --seed 7', group: 'run', local: true, opts: { steps: { type: 'string', desc: 'step budget' }, seed: { type: 'string', desc: 'rng seed' }, doc: { type: 'string', desc: 'start doc' }, 'no-shrink': { type: 'boolean', desc: 'skip shrinking' }, runs: { type: 'string', desc: 'consecutive seeds to try' }, workers: { type: 'string', desc: 'parallel workers (one browser, isolated contexts+tenants)' }, strict: { type: 'boolean', desc: 'fail on action timeouts instead of skipping' }, viewport: { type: 'string', desc: 'preset name, or all' }, collab: { type: 'boolean', desc: 'two sessions edit one doc on a shared tenant (multi-user invariants)' } } },
   { name: 'replay', args: '<repro-dir>', desc: 'Re-run a repro (shrunk if present); exits 1 if it still fails', example: 'fz replay repro/2026-11-28T10-00-00', group: 'run', local: true, opts: { full: { type: 'boolean', desc: 'use full log, not shrunk' }, strict: { type: 'boolean', desc: 'fail on action timeouts' } } },
   { name: 'check-prod', args: '', desc: 'Build prod and fail if dev-only bridges leak into the bundle', example: 'fz check-prod', group: 'run', local: true },
 ];
@@ -59,6 +61,7 @@ export const GLOBAL_OPTS: Record<string, OptSpec> = {
   screenshot: { type: 'boolean', desc: 'attach a screenshot after the command' },
   diff: { type: 'boolean', desc: 'after an action (or inspect), print only elements that appeared/disappeared' },
   session: { type: 'string', desc: 'session id (or FZ_SESSION): isolated context + tenant per agent' },
+  tenant: { type: 'string', desc: 'backend tenant for a new session (or FZ_TENANT); share one across sessions to test multi-user edits' },
   help: { type: 'boolean', desc: 'help (add a command name for detail)' },
 };
 

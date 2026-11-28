@@ -5,7 +5,7 @@ import type { JSONValue } from './types.ts';
 import type { PageError } from './errors.ts';
 import { inspect, locate, parseTarget, type Item } from './inspect.ts';
 import { Rng, pickStable } from './rng.ts';
-import { argvOf, type Cfg, type Session } from './session.ts';
+import { argvOf, resolveViewport, type Cfg, type Session } from './session.ts';
 import { drainPerf, heapMB, overBudget } from './perf.ts';
 import { clockJump } from './quiesce.ts';
 
@@ -34,6 +34,12 @@ const PASTES: [string, boolean][] = [
 ];
 
 export const setupArgv = (doc: string) => [['reset'], ['seed'], ['login'], ['open-doc', doc]];
+/** A second user on shared data: no reset/seed (that would wipe the first user's state). */
+export const joinArgv = (doc: string) => [['login'], ['open-doc', doc]];
+
+export interface RunOpts { doc: string; actions?: string[][]; gen?: { rng: Rng; steps: number }; strict?: boolean; viewport?: string }
+/** Anything that can execute a run: a single-session Runner or a CollabRunner. */
+export interface RunLike { run(opts: RunOpts): Promise<RunOutcome> }
 
 const FAULTS: string[][] = [['offline', '2'], ['offline', '4'], ['http500', '1'], ['http500', '2'], ['slow', '800', '2']];
 
@@ -66,6 +72,8 @@ export class Runner {
   navSeen = 0;
   doc = '';
   heapStart: number | null = null;
+  /** URL of the document under test, captured after setup. */
+  docURL = '';
   constructor(s: Session) { this.s = s; this.cfg = s.cfg; }
 
   private ed() { return this.cfg.editor; }
@@ -74,16 +82,17 @@ export class Runner {
     return e ? e.normalize(await e.getState(this.s.page)) : null;
   }
 
-  async setup(doc: string): Promise<string[][]> {
+  async setup(doc: string, join = false): Promise<string[][]> {
     await this.s.newContext();
     this.doc = doc;
-    const steps = setupArgv(doc);
+    const steps = join ? joinArgv(doc) : setupArgv(doc);
     for (const a of steps) {
       const r = await this.s.run(a);
       if (!r.ok) throw new Error(`setup failed at "${a.join(' ')}": ${r.text}`);
     }
     this.s.errors.drain();
     await drainPerf(this.s.page);
+    this.docURL = this.s.page.url();
     this.baseline = await this.state();
     this.navSeen = this.s.navigations;
     this.heapStart = this.cfg.perf.heapGrowthMB ? await heapMB(this.s.page) : null;
@@ -181,7 +190,10 @@ export class Runner {
   async afterNavigation() {
     const ed = this.ed();
     const has = async () => !ed || (await Promise.race([ed.ready(this.s.page).then(() => true, () => false), new Promise<boolean>((r) => setTimeout(() => r(false), 2000))]));
-    if (!(await has())) {
+    // Keyboard can follow links the avoid-list keeps the mouse off (Tab to a link, Enter):
+    // leaving the document under test is as bad as losing the editor.
+    const samePath = () => { try { return new URL(this.s.page.url()).pathname === new URL(this.docURL).pathname; } catch { return false; } };
+    if (!samePath() || !(await has())) {
       this.s.faults.clear();
       // Not logged: replay re-derives the same recovery through this code path.
       let r = await this.s.run(['open-doc', this.doc], { log: false });
@@ -323,9 +335,10 @@ export class Runner {
    * Execute a fixed action list (fuzz generation passes `gen` instead).
    * The same code path serves fuzz, replay and shrink, so invariants fire identically.
    */
-  async run(opts: { doc: string; actions?: string[][]; gen?: { rng: Rng; steps: number }; strict?: boolean }): Promise<RunOutcome> {
+  async run(opts: RunOpts): Promise<RunOutcome> {
     const strict = opts.strict ?? this.cfg.fuzz.strict;
     const t0 = Date.now();
+    if (opts.viewport) this.s.viewport = resolveViewport(this.cfg, opts.viewport);
     const setup = await this.setup(opts.doc);
     const out: RunOutcome = { setup, actions: [], skipped: [], ms: 0 };
     const total = opts.gen ? opts.gen.steps : opts.actions!.length;
@@ -446,20 +459,20 @@ export async function ddmin<T>(items: T[], fails: (cand: T[]) => Promise<boolean
 }
 
 /** Shrink a failing action log with a pool of runners (one per worker); keeps the same failing invariant. */
-export async function shrink(runners: Runner[], doc: string, actions: string[][], invariant: string, budget: { maxRuns: number; maxSeconds: number }, onProgress?: (n: number, len: number) => void, strict?: boolean) {
+export async function shrink(runners: RunLike[], doc: string, actions: string[][], invariant: string, budget: { maxRuns: number; maxSeconds: number }, onProgress?: (n: number, len: number) => void, strict?: boolean, viewport?: string) {
   const deadline = Date.now() + budget.maxSeconds * 1000;
   let runs = 0;
   let last: { len: number; o: RunOutcome } | null = null;
   const free = [...runners];
-  const waiters: ((r: Runner) => void)[] = [];
-  const acquire = () => new Promise<Runner>((res) => { const r = free.pop(); if (r) res(r); else waiters.push(res); });
-  const release = (r: Runner) => { const w = waiters.shift(); if (w) w(r); else free.push(r); };
+  const waiters: ((r: RunLike) => void)[] = [];
+  const acquire = () => new Promise<RunLike>((res) => { const r = free.pop(); if (r) res(r); else waiters.push(res); });
+  const release = (r: RunLike) => { const w = waiters.shift(); if (w) w(r); else free.push(r); };
   const within = () => runs < budget.maxRuns && Date.now() < deadline;
   const fails = async (cand: string[][]) => {
     runs++;
     const r = await acquire();
     try {
-      const o = await r.run({ doc, actions: cand, strict });
+      const o = await r.run({ doc, actions: cand, strict, viewport });
       onProgress?.(runs, cand.length);
       const ok = o.failure?.invariant === invariant;
       if (ok && (!last || cand.length <= last.len)) last = { len: cand.length, o };

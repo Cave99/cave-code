@@ -37,6 +37,19 @@ export interface SessionOpts {
   id?: string;
   tenant?: string;
   baseURL?: string;
+  /** Viewport preset name (cfg.viewports) or WxH. */
+  viewport?: string;
+  /** Multi-user run: enables allowlist rules scoped `onlyIn: 'collab'`. */
+  collab?: boolean;
+}
+
+/** Resolve a preset name or "WxH" to a size. */
+export function resolveViewport(cfg: Cfg, v: string): { name: string; width: number; height: number } {
+  const p = cfg.viewports[v];
+  if (p) return { name: v, ...p };
+  const m = /^(\d{2,5})x(\d{2,5})$/.exec(v);
+  if (m) return { name: v, width: Number(m[1]), height: Number(m[2]) };
+  throw new Error(`unknown viewport ${v}; presets: ${Object.keys(cfg.viewports).join(', ')} (or WxH)`);
 }
 
 export class Session {
@@ -49,6 +62,7 @@ export class Session {
   faults: Faults;
   lastActionMs?: number;
   lastUsed = Date.now();
+  viewport: { name: string; width: number; height: number };
   context!: BrowserContext;
   page!: Page;
   errors: ErrorCollector;
@@ -65,7 +79,8 @@ export class Session {
     this.id = o.id ?? 'default';
     this.tenant = o.tenant ?? this.id;
     this.baseURL = o.baseURL ?? cfg.baseURL;
-    this.errors = new ErrorCollector(cfg.allowlist);
+    this.viewport = o.viewport ? resolveViewport(cfg, o.viewport) : { name: 'default', ...(cfg.viewport ?? { width: 1280, height: 800 }) };
+    this.errors = new ErrorCollector(cfg.allowlist.filter((r) => !r.onlyIn || (r.onlyIn === 'collab' && o.collab)));
     this.faults = new Faults(cfg.fuzz.faultUrls);
   }
 
@@ -79,7 +94,7 @@ export class Session {
   /** Fresh context (cookies, storage, history) on the same browser: cheap isolation for fuzz/shrink runs. */
   async newContext() {
     if (this.context) await this.context.close().catch(() => {});
-    this.context = await this.browser.newContext({ baseURL: this.baseURL, viewport: this.cfg.viewport, permissions: ['clipboard-read', 'clipboard-write'] });
+    this.context = await this.browser.newContext({ baseURL: this.baseURL, viewport: { width: this.viewport.width, height: this.viewport.height }, permissions: ['clipboard-read', 'clipboard-write'] });
     this.context.setDefaultTimeout(5000);
     await installPerf(this.context);
     const q = this.cfg.fuzz.quiesce;
@@ -248,8 +263,8 @@ export class Session {
     if (COMMANDS.find((c) => c.name === name)?.logged) this.actionStart = Date.now();
     switch (name) {
       case 'status': {
-        const data = { url: page.url(), title: await page.title().catch(() => ''), pendingErrors: this.errors.pending, logged: this.log.length };
-        return { ok: true, text: `${data.url} "${data.title}" errors=${data.pendingErrors} log=${data.logged}`, data };
+        const data = { url: page.url(), title: await page.title().catch(() => ''), pendingErrors: this.errors.pending, logged: this.log.length, session: this.id, tenant: this.tenant, viewport: this.viewport };
+        return { ok: true, text: `${data.url} "${data.title}" errors=${data.pendingErrors} log=${data.logged} session=${this.id} tenant=${this.tenant} viewport=${this.viewport.name}`, data };
       }
       case 'inspect': {
         const roles = new Set(String(v.roles ?? '').split(',').filter(Boolean));
@@ -262,8 +277,33 @@ export class Session {
         return { ok: true, text: v.diff ? diffItems(prev, this.lastItems) : formatItems(items), data };
       }
       case 'layout': {
-        const issues = await this.layout();
-        return { ok: issues.length === 0, text: issues.join('\n') || 'ok', data: issues };
+        if (!v.viewports) {
+          const issues = await this.layout();
+          return { ok: issues.length === 0, text: issues.join('\n') || 'ok', data: issues };
+        }
+        // Sweep every preset, then restore: responsive bugs in one call.
+        const orig = this.viewport;
+        const out: Record<string, string[]> = {};
+        try {
+          for (const name of Object.keys(this.cfg.viewports)) {
+            const vp = resolveViewport(this.cfg, name);
+            await page.setViewportSize({ width: vp.width, height: vp.height });
+            await this.quiet();
+            out[name] = await this.layout();
+          }
+        } finally {
+          await page.setViewportSize({ width: orig.width, height: orig.height });
+        }
+        const lines = Object.entries(out).map(([n, is]) => (is.length ? is.map((i) => `[${n}] ${i}`).join('\n') : `[${n}] ok`));
+        return { ok: Object.values(out).every((is) => !is.length), text: lines.join('\n'), data: out };
+      }
+      case 'viewport': {
+        if (!pos[0]) return { ok: true, text: `${this.viewport.name} ${this.viewport.width}x${this.viewport.height}; presets: ${Object.entries(this.cfg.viewports).map(([n, s]) => `${n}=${s.width}x${s.height}`).join(' ')}`, data: this.viewport };
+        this.viewport = resolveViewport(this.cfg, pos[0]);
+        await page.setViewportSize({ width: this.viewport.width, height: this.viewport.height });
+        await this.quiet();
+        this.record(argvOf('viewport', pos), o);
+        return this.notice({ ok: true, text: `${this.viewport.name} ${this.viewport.width}x${this.viewport.height}`, data: this.viewport });
       }
       case 'perf': {
         const p = await drainPerf(page);

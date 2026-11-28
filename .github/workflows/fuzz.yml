@@ -29,6 +29,10 @@ jobs:
           SEED=1
           if [ "${{ github.event_name }}" = "schedule" ]; then SEED=$(( ${{ github.run_number }} * 100 )); fi
           node bin/fz.js fuzz --steps 50 --seed $SEED --runs 12 --workers 4 --strict
+      - name: Fuzz at mobile width
+        run: node bin/fz.js fuzz --steps 50 --seed 1 --runs 8 --workers 4 --viewport mobile --strict
+      - name: Fuzz two users on one document (lost updates, convergence)
+        run: node bin/fz.js fuzz --steps 30 --seed 1 --runs 8 --workers 4 --collab
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

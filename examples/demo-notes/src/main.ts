@@ -17,7 +17,7 @@ async function api(path: string, init?: RequestInit) {
   // Redirecting; never settle so callers don't surface an unhandled rejection.
   if (res.status === 401) { location.href = '/login'; return new Promise(() => {}); }
   // A 5xx must not look like success (found by fz fault http500: "Saved" while nothing was saved).
-  if (!res.ok && res.status !== 404) throw new Error(`HTTP ${res.status} for ${path}`);
+  if (!res.ok && res.status !== 404) throw Object.assign(new Error(`HTTP ${res.status} for ${path}`), { status: res.status });
   return res.json();
 }
 
@@ -71,17 +71,38 @@ async function renderDoc(id: string) {
   const nav = h('nav', { 'aria-label': 'Notes' });
   const list = h('ul');
   for (const d of docs) list.append(h('li', {}, h('a', { href: `/doc/${d.id}`, ...(d.id === id ? { 'aria-current': 'page' } : {}) }, d.title || 'Untitled')));
+  // Nav actions handle network failure too (found by fz fault offline + keyboard: Enter on "Log out").
+  const navError = h('p', { role: 'alert', class: 'nav-error' });
   const newBtn = h('button', {}, 'New note');
-  newBtn.addEventListener('click', async () => { const { id } = await api('/api/docs', { method: 'POST' }); location.href = `/doc/${id}`; });
+  newBtn.addEventListener('click', async () => {
+    try { const { id } = await api('/api/docs', { method: 'POST' }); location.href = `/doc/${id}`; }
+    catch { navError.textContent = "Couldn't create a note. Check your connection."; }
+  });
   const logout = h('button', {}, 'Log out');
-  logout.addEventListener('click', async () => { await fetch('/api/logout', { method: 'POST' }); location.href = '/login'; });
-  nav.append(h('h2', {}, 'Notes'), list, newBtn, logout);
+  logout.addEventListener('click', async () => {
+    await fetch('/api/logout', { method: 'POST' }).catch(() => {}); // leaving anyway; the cookie expires server-side
+    location.href = '/login';
+  });
+  nav.append(h('h2', {}, 'Notes'), list, newBtn, logout, navError);
 
   const title = h('input', { 'aria-label': 'Title', value: doc.title });
   const status = h('span', { role: 'status', class: 'status' }, 'Saved');
+  let version: number = doc.version;
+  let conflicted = false;
+  const banner = h('div', { class: 'conflict', hidden: '' });
   const toolbar = h('div', { role: 'toolbar', 'aria-label': 'Formatting' });
   const mount = h('div', { class: 'editor' });
-  app.replaceChildren(nav, h('main', {}, h('header', {}, title, status), toolbar, mount));
+  app.replaceChildren(nav, h('main', {}, h('header', {}, title, status), banner, toolbar, mount));
+  function showConflict() {
+    conflicted = true;
+    clearTimeout(timer);
+    clearTimeout(retryTimer);
+    status.textContent = 'Not saved';
+    const reload = h('button', { type: 'button' }, 'Load latest version');
+    reload.addEventListener('click', () => location.reload());
+    banner.replaceChildren(h('p', { role: 'alert' }, 'This note was changed somewhere else. Your latest edits are not saved.'), reload);
+    banner.hidden = false;
+  }
 
   // --- save (debounced autosave) ---
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -89,6 +110,7 @@ async function renderDoc(id: string) {
   let dirty = false;
   function scheduleSave() {
     dirty = true;
+    if (conflicted) return; // never overwrite someone else's newer version
     status.textContent = 'Unsaved';
     clearTimeout(timer);
     timer = setTimeout(save, 300);
@@ -103,12 +125,14 @@ async function renderDoc(id: string) {
     if (!dirty) return;
     dirty = false;
     status.textContent = 'Saving…';
-    inflight = api(`/api/docs/${id}`, { method: 'PUT', body: JSON.stringify({ title: title.value, content: editor.getJSON() }) });
+    inflight = api(`/api/docs/${id}`, { method: 'PUT', body: JSON.stringify({ title: title.value, content: editor.getJSON(), baseVersion: version }) });
     try {
-      await inflight;
+      const r = (await inflight) as { version: number };
+      version = r.version;
       retryDelay = 0;
       if (!dirty) status.textContent = 'Saved';
-    } catch {
+    } catch (e) {
+      if ((e as { status?: number }).status === 409) { dirty = true; showConflict(); return; }
       dirty = true;
       retryDelay = Math.min(retryDelay ? retryDelay * 2 : 500, 2000);
       status.textContent = navigator.onLine ? 'Save failed, retrying…' : 'Offline, retrying…';
@@ -118,14 +142,14 @@ async function renderDoc(id: string) {
       inflight = null;
     }
   }
-  window.addEventListener('online', () => { if (dirty) { clearTimeout(retryTimer); save(); } });
+  window.addEventListener('online', () => { if (dirty && !conflicted) { clearTimeout(retryTimer); save(); } });
   title.addEventListener('input', scheduleSave);
   // Flush a pending debounced save when leaving the page; otherwise edits made
   // within the debounce window are silently lost (found while triaging fz seed 30).
   window.addEventListener('pagehide', () => {
-    if (!dirty) return;
+    if (!dirty || conflicted) return;
     clearTimeout(timer);
-    fetch(`/api/docs/${id}`, { method: 'PUT', keepalive: true, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: title.value, content: editor.getJSON() }) });
+    fetch(`/api/docs/${id}`, { method: 'PUT', keepalive: true, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: title.value, content: editor.getJSON(), baseVersion: version }) });
   });
 
   // --- slash command menu ---
@@ -302,7 +326,14 @@ async function renderDoc(id: string) {
 }
 
 // ---------- router ----------
+// A failed load gets an error state, not a blank page and an unhandled rejection
+// (found by fz fuzz --collab with fault http500 on a navigation).
+function loadFailed() {
+  const retry = h('button', { type: 'button' }, 'Retry');
+  retry.addEventListener('click', () => location.reload());
+  app.replaceChildren(h('main', {}, h('p', { role: 'alert' }, "Couldn't load this page. Check your connection and try again."), retry));
+}
 const path = location.pathname;
 if (path === '/login') renderLogin();
-else if (path.startsWith('/doc/')) renderDoc(decodeURIComponent(path.slice(5)));
-else api('/api/docs').then((docs) => { location.href = docs.length ? `/doc/${docs[0].id}` : '/login'; });
+else if (path.startsWith('/doc/')) renderDoc(decodeURIComponent(path.slice(5))).catch(loadFailed);
+else api('/api/docs').then((docs) => { location.href = docs.length ? `/doc/${docs[0].id}` : '/login'; }).catch(loadFailed);

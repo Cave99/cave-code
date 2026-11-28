@@ -30,6 +30,9 @@ export default defineConfig({
   // a leak), not normal CI jitter.
   perf: { actionMs: 2500, longTaskMs: 300, cls: 0.25, heapGrowthMB: 40, settleMs: 4000 },
   allowlist: [
+    // Multi-user runs: a stale save is rejected with 409 by design (the app then shows a conflict alert).
+    { kind: 'network', match: 'PUT 409 .*/api/docs/', reason: 'optimistic-concurrency conflict', onlyIn: 'collab' },
+    { kind: 'console', match: 'status of 409', reason: 'browser logs the 409 above', onlyIn: 'collab' },
     // Vite dev client noise; nothing app-specific is expected.
     { kind: 'console', match: '\\[vite\\]', reason: 'dev server chatter' },
     { kind: 'network', match: 'net::ERR_ABORTED', reason: 'requests cancelled by reload during round-trip' },
