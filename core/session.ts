@@ -1,13 +1,18 @@
 // A Session owns one browser context and implements every daemon-side
-// command. The daemon wraps one Session; fuzz/replay create their own.
+// command. The daemon multiplexes many Sessions (one per --session id) on one
+// shared browser; fuzz/replay/workers create their own on a shared browser too.
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import type { AdapterCtx, FuzzConfig, JSONValue } from './types.ts';
-import { COMMANDS, GLOBAL_OPTS, helpJSON, helpText } from './spec.ts';
+import { COMMANDS, GLOBAL_OPTS, commandHelp, helpJSON, helpText } from './spec.ts';
 import { ErrorCollector, formatErrors } from './errors.ts';
-import { formatItems, formatTarget, inspect, locate, parseTarget, type Desc, type Item } from './inspect.ts';
+import { diffItems, formatItems, formatTarget, inspect, locate, parseTarget, type Desc, type Item } from './inspect.ts';
+import { layoutIssues } from './layout.ts';
+import { drainPerf, heapMB, installPerf, overBudget } from './perf.ts';
+import { Faults } from './faults.ts';
+import { installClockJump, installQuiesce, quiesce } from './quiesce.ts';
 import { tokenize, toLine } from './shell.ts';
 
 export interface Result { ok: boolean; text: string; data?: unknown; errors?: string[]; screenshot?: string }
@@ -27,9 +32,23 @@ export function argvOf(name: string, pos: string[], flags: string[] = []): strin
   return [name, ...flags, ...(pos.some((p) => p.startsWith('-')) ? ['--'] : []), ...pos];
 }
 
+export interface SessionOpts {
+  /** Session id: namespaces screenshots and, by default, the backend tenant. */
+  id?: string;
+  tenant?: string;
+  baseURL?: string;
+}
+
 export class Session {
   cfg: Cfg;
+  id: string;
+  tenant: string;
+  baseURL: string;
   browser!: Browser;
+  private ownsBrowser = false;
+  faults: Faults;
+  lastActionMs?: number;
+  lastUsed = Date.now();
   context!: BrowserContext;
   page!: Page;
   errors: ErrorCollector;
@@ -41,22 +60,34 @@ export class Session {
   navigations = 0;
   navPending = false;
 
-  constructor(cfg: Cfg) {
+  constructor(cfg: Cfg, o: SessionOpts = {}) {
     this.cfg = cfg;
+    this.id = o.id ?? 'default';
+    this.tenant = o.tenant ?? this.id;
+    this.baseURL = o.baseURL ?? cfg.baseURL;
     this.errors = new ErrorCollector(cfg.allowlist);
+    this.faults = new Faults(cfg.fuzz.faultUrls);
   }
 
+  /** Pass `browser` to share one Chromium between sessions/workers (contexts are the isolation unit). */
   async start(opts: { headless?: boolean; browser?: Browser } = {}) {
-    this.browser = opts.browser ?? (await chromium.launch({ headless: opts.headless ?? this.cfg.headless }));
+    this.ownsBrowser = !opts.browser;
+    this.browser = opts.browser ?? (await launch(opts.headless ?? this.cfg.headless));
     await this.newContext();
   }
 
   /** Fresh context (cookies, storage, history) on the same browser: cheap isolation for fuzz/shrink runs. */
   async newContext() {
     if (this.context) await this.context.close().catch(() => {});
-    this.context = await this.browser.newContext({ baseURL: this.cfg.baseURL, viewport: this.cfg.viewport, permissions: ['clipboard-read', 'clipboard-write'] });
+    this.context = await this.browser.newContext({ baseURL: this.baseURL, viewport: this.cfg.viewport, permissions: ['clipboard-read', 'clipboard-write'] });
     this.context.setDefaultTimeout(5000);
+    await installPerf(this.context);
+    const q = this.cfg.fuzz.quiesce;
+    if (q.capMs) await installQuiesce(this.context, q.minMs, q.maxMs, q.timeScale ?? 1);
+    if (this.cfg.fuzz.clockStepMs) await installClockJump(this.context);
     this.errors.clear();
+    this.faults = new Faults(this.cfg.fuzz.faultUrls);
+    this.errors.exempt = (url) => this.faults.isFaulted(url);
     this.errors.attach(this.context);
     this.page = await this.context.newPage();
     this.page.on('framenavigated', (f) => { if (f === this.page.mainFrame()) { this.navigations++; this.navPending = false; } });
@@ -66,22 +97,28 @@ export class Session {
     this.log = [];
   }
 
+  /** Closes this session's context; the browser too if this session launched it. */
   async close() {
-    await this.browser?.close().catch(() => {});
+    await this.context?.close().catch(() => {});
+    if (this.ownsBrowser) await this.browser?.close().catch(() => {});
   }
 
   get ctx(): AdapterCtx {
-    return { page: this.page, context: this.context, baseURL: this.cfg.baseURL, fixturesDir: this.cfg.fixturesDir };
+    return { page: this.page, context: this.context, baseURL: this.baseURL, fixturesDir: this.cfg.fixturesDir, tenant: this.tenant };
   }
 
   /** Let the page process the event: two animation frames (falls back if the page is navigating). */
   async quiet() {
-    await this.page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())))).catch(() => {});
+    const frames = () => this.page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())))).catch(() => {});
+    await frames();
     // An action that triggered navigation (Enter on a link, Space on a button) settles once the new document loads.
     if (this.navPending) {
       await this.page.waitForEvent('framenavigated', { timeout: 5000 }).catch(() => {});
       await this.page.waitForLoadState('domcontentloaded').catch(() => {});
     }
+    // Drained work (a save that failed, a promise chain) reports errors a task later:
+    // one more frame round-trip guarantees those events arrive before checks run.
+    if (this.cfg.fuzz.quiesce.capMs && (await quiesce(this.page, this.cfg.fuzz.quiesce.capMs))) await frames();
   }
 
   resolve(t: string): Desc {
@@ -111,7 +148,7 @@ export class Session {
   }
 
   async shot(file?: string, full = false): Promise<string> {
-    const p = file ? path.resolve(file) : path.join(this.cfg.root, '.fz', 'shots', `${Date.now()}-${++this.shots}.png`);
+    const p = file ? path.resolve(file) : path.join(this.cfg.root, '.fz', 'shots', this.id, `${Date.now()}-${++this.shots}.png`);
     fs.mkdirSync(path.dirname(p), { recursive: true });
     await this.page.screenshot({ path: p, fullPage: full });
     return path.relative(process.cwd(), p) || p;
@@ -132,15 +169,31 @@ export class Session {
       return { ok: false, text: (e as Error).message, errors: [(e as Error).message] };
     }
     const { values: v, positionals: pos } = parsed;
-    if (v.help) return { ok: true, text: helpText(this.cfg.macros), data: helpJSON(this.cfg.macros) };
+    if (v.help) {
+      const one = commandHelp(name);
+      return { ok: true, text: one ?? helpText(this.cfg.macros), data: one ? COMMANDS.find((c) => c.name === name) : helpJSON(this.cfg.macros) };
+    }
+    this.lastUsed = Date.now();
     try {
+      // --diff on an action: snapshot before, report only what appeared/disappeared after.
+      const diffAction = !!v.diff && (!!macro || !!spec?.logged);
+      const before = diffAction ? await inspect(this.page, {}) : null;
       let r: Result;
       if (macro) r = await this.runMacro(name, pos, o);
       else r = await this.exec(name, pos, v as Record<string, unknown>, o);
+      if (before && r.ok) {
+        const after = await inspect(this.page, {});
+        this.lastItems = after;
+        this.refs = new Map(after.map((i) => [i.ref, i.desc]));
+        r.text += '\n' + diffItems(before, after);
+      }
       if (v.screenshot && !r.screenshot) r.screenshot = await this.shot();
       return r;
     } catch (e) {
-      const msg = (e as Error).message.split('\n')[0];
+      const lines = (e as Error).message.replace(/\x1b\[[0-9;]*m/g, '').split('\n');
+      // Keep Playwright's reason for an actionability timeout, drop the rest of its call log.
+      const why = lines.find((l) => /intercepts pointer events|not visible|not stable|not enabled|detached/.test(l))?.trim().replace(/^-\s*/, '');
+      const msg = lines[0] + (why ? ` (${why.slice(0, 160)})` : '');
       return { ok: false, text: `error: ${msg}`, errors: [msg] };
     }
   }
@@ -161,14 +214,29 @@ export class Session {
     return { ok: true, text: out.join('\n') };
   }
 
+  private actionStart = 0;
   private record(argv: string[], o: { log?: boolean }) {
     if (o.log !== false) this.log.push(argv);
+    if (argv[0] !== 'fault') this.faults.tick();
+    if (this.actionStart) this.lastActionMs = Date.now() - this.actionStart;
   }
 
   private notice(r: Result): Result {
     const n = this.errors.pending;
     if (n) { r.text += `\n! ${n} new page error${n > 1 ? 's' : ''} (fz errors)`; r.data = { ...(r.data as object), newErrors: n }; }
+    const budget = this.cfg.perf.actionMs;
+    if (budget && this.lastActionMs !== undefined && this.lastActionMs > budget) r.text += `\n! slow: ${this.lastActionMs}ms > ${budget}ms budget`;
     return r;
+  }
+
+  /** Overlay roles currently open on the page. */
+  async openOverlays(): Promise<string[]> {
+    const all = await inspect(this.page, { all: true, testids: false });
+    return all.filter((i) => this.cfg.fuzz.overlayRoles.includes(i.role)).map((i) => `${i.role}${i.name ? ` "${i.name}"` : ''}`);
+  }
+
+  async layout(): Promise<string[]> {
+    return layoutIssues(this.page, this.cfg.layout, (await this.openOverlays()).length > 0);
   }
 
   async exec(name: string, pos: string[], v: Record<string, unknown>, o: { log?: boolean; timeout?: number }): Promise<Result> {
@@ -177,6 +245,7 @@ export class Session {
     const app = this.cfg.app;
     const ed = this.cfg.editor;
     const needEditor = () => { if (!ed) throw new Error('no editor adapter configured'); return ed; };
+    if (COMMANDS.find((c) => c.name === name)?.logged) this.actionStart = Date.now();
     switch (name) {
       case 'status': {
         const data = { url: page.url(), title: await page.title().catch(() => ''), pendingErrors: this.errors.pending, logged: this.log.length };
@@ -184,11 +253,43 @@ export class Session {
       }
       case 'inspect': {
         const roles = new Set(String(v.roles ?? '').split(',').filter(Boolean));
-        const items = await inspect(page, { all: !!v.all, roles });
+        let items = await inspect(page, { all: !!v.all, roles });
+        const prev = this.lastItems;
         this.lastItems = items;
         this.refs = new Map(items.map((i) => [i.ref, i.desc]));
+        if (v.in) items = items.filter((i) => i.container?.startsWith(String(v.in)));
         const data = items.map(({ ref, role, name, flags, target, container, reachable, desc }) => ({ ref, role, name, tid: desc.tid, flags, target, container, reachable }));
-        return { ok: true, text: formatItems(items), data };
+        return { ok: true, text: v.diff ? diffItems(prev, this.lastItems) : formatItems(items), data };
+      }
+      case 'layout': {
+        const issues = await this.layout();
+        return { ok: issues.length === 0, text: issues.join('\n') || 'ok', data: issues };
+      }
+      case 'perf': {
+        const p = await drainPerf(page);
+        const heap = await heapMB(page);
+        const data = { lastActionMs: this.lastActionMs ?? null, longTasks: p.longTasks, maxLongTaskMs: Math.max(0, ...p.longTasks), cls: p.cls, heapMB: heap };
+        const over = overBudget(this.cfg.perf, p, this.lastActionMs);
+        const text = `action=${data.lastActionMs ?? '-'}ms longtasks=${p.longTasks.length} max=${data.maxLongTaskMs}ms cls=${p.cls} heap=${heap ?? '-'}MB${over ? `\n! ${over.invariant}: ${over.message}` : ''}`;
+        return { ok: !over, text, data };
+      }
+      case 'fault': {
+        const [kind, a, b] = pos;
+        await this.faults.install(this.context);
+        if (kind === 'offline') this.faults.offlineSteps = Number(a ?? 3);
+        else if (kind === 'http500') this.faults.failRequests = Number(a ?? 1);
+        else if (kind === 'slow') { if (!a) throw new Error('fault slow <ms> [steps]'); this.faults.slowMs = Number(a); this.faults.slowSteps = Number(b ?? 3); }
+        else if (kind === 'clear') this.faults.clear();
+        else throw new Error('fault <offline [steps]|http500 [requests]|slow <ms> [steps]|clear>');
+        this.record(argvOf('fault', pos), o);
+        return { ok: true, text: `faults: ${this.faults.describe()}` };
+      }
+      case 'auth-save': {
+        if (!pos[0]) throw new Error('auth-save <file>');
+        const file = path.resolve(pos[0]);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        await this.context.storageState({ path: file });
+        return { ok: true, text: `saved ${path.relative(process.cwd(), file)} (contains session cookies: keep it out of git)` };
       }
       case 'errors': {
         const es = this.errors.drain();
@@ -202,10 +303,14 @@ export class Session {
         const problems: string[] = [];
         const es = this.errors.drain();
         problems.push(...es.map((e) => `${e.kind}: ${e.message}`));
-        if (ed) { const r = await ed.validate(page); problems.push(...r.errors.map((e) => `editor: ${e}`)); }
-        const overlays = (await inspect(page, { all: true, testids: false })).filter((i) => this.cfg.fuzz.overlayRoles.includes(i.role)).map((i) => `${i.role}${i.name ? ` "${i.name}"` : ''}`);
+        if (ed) { const r = await ed.validate(page).catch((e) => ({ errors: [`validate threw: ${e.message}`] })); problems.push(...r.errors.map((e) => `editor: ${e}`)); }
+        problems.push(...(await this.layout()));
+        const over = overBudget(this.cfg.perf, await drainPerf(page), this.lastActionMs);
+        if (over) problems.push(`${over.invariant}: ${over.message}`);
+        const overlays = await this.openOverlays();
         const text = problems.length ? problems.join('\n') : 'ok';
-        return { ok: problems.length === 0, text: text + (overlays.length ? `\nopen overlays: ${overlays.join(', ')}` : ''), data: { problems, overlays } };
+        const extra = (overlays.length ? `\nopen overlays: ${overlays.join(', ')}` : '') + (this.faults.active ? `\nfaults active: ${this.faults.describe()}` : '');
+        return { ok: problems.length === 0, text: text + extra, data: { problems, overlays, faults: this.faults.describe() } };
       }
       case 'goto': {
         if (!pos[0]) throw new Error('goto <url|path>');
@@ -341,4 +446,9 @@ export class Session {
     }
     throw new Error(`${name} is not a daemon command`);
   }
+}
+
+/** Launch Chromium (honours a pre-installed browser via PLAYWRIGHT_BROWSERS_PATH as usual). */
+export function launch(headless = true): Promise<Browser> {
+  return chromium.launch({ headless });
 }

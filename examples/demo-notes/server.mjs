@@ -1,5 +1,7 @@
 // Demo target for the fuzz harness: a tiny notes app with cookie auth,
-// in-memory persistence and test-only seed/reset/login endpoints.
+// in-memory persistence and test-only seed/reset/login endpoints. State is
+// scoped per tenant so parallel fuzz workers/agents never share data: the
+// test endpoints take {tenant}; a session cookie is bound to one tenant.
 // `node server.mjs --dev` mounts Vite in middleware mode (dev build, exposes
 // window.__EDITOR__); `node server.mjs` serves the prod build from dist/.
 import http from 'node:http';
@@ -15,8 +17,10 @@ const port = Number(process.env.PORT || 5173);
 const testEndpoints = dev || process.env.TEST_ENDPOINTS === '1';
 
 const USERS = { demo: 'demo-password' };
-const sessions = new Set();
-let docs = new Map();
+const sessions = new Map(); // sid -> tenant
+const tenants = new Map(); // tenant -> Map(id -> doc)
+const store = (t) => { if (!tenants.has(t)) tenants.set(t, new Map()); return tenants.get(t); };
+const tenantOf = (body) => (typeof body.tenant === 'string' && /^[\w-]{1,80}$/.test(body.tenant) ? body.tenant : 'default');
 
 function json(res, status, body) {
   res.writeHead(status, { 'content-type': 'application/json' });
@@ -35,9 +39,9 @@ function sid(req) {
   const m = /(?:^|;\s*)sid=([a-f0-9]+)/.exec(req.headers.cookie || '');
   return m && sessions.has(m[1]) ? m[1] : null;
 }
-function login(res) {
+function login(res, tenant = 'default') {
   const id = crypto.randomBytes(16).toString('hex');
-  sessions.add(id);
+  sessions.set(id, tenant);
   res.setHeader('set-cookie', `sid=${id}; Path=/; HttpOnly; SameSite=Lax`);
 }
 
@@ -55,15 +59,19 @@ async function api(req, res, url) {
   }
   if (p.startsWith('/api/test/')) {
     if (!testEndpoints) return json(res, 404, { error: 'not found' });
-    if (p === '/api/test/login') { login(res); return json(res, 200, { ok: true }); }
-    if (p === '/api/test/reset') { docs = new Map(); return json(res, 200, { ok: true }); }
+    const body = await readBody(req);
+    const tenant = tenantOf(body);
+    if (p === '/api/test/login') { login(res, tenant); return json(res, 200, { ok: true, tenant }); }
+    if (p === '/api/test/reset') { tenants.set(tenant, new Map()); return json(res, 200, { ok: true }); }
     if (p === '/api/test/seed') {
-      const body = await readBody(req);
+      const docs = store(tenant);
       for (const d of body.docs || []) docs.set(d.id, { id: d.id, title: d.title || d.id, content: d.content, updatedAt: Date.now() });
       return json(res, 200, { ok: true, count: docs.size });
     }
   }
-  if (!sid(req)) return json(res, 401, { error: 'unauthenticated' });
+  const s = sid(req);
+  if (!s) return json(res, 401, { error: 'unauthenticated' });
+  const docs = store(sessions.get(s));
   if (p === '/api/docs' && req.method === 'GET') {
     return json(res, 200, [...docs.values()].map(({ id, title }) => ({ id, title })));
   }

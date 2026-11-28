@@ -4,8 +4,10 @@
 import type { JSONValue } from './types.ts';
 import type { PageError } from './errors.ts';
 import { inspect, locate, parseTarget, type Item } from './inspect.ts';
-import { Rng } from './rng.ts';
+import { Rng, pickStable } from './rng.ts';
 import { argvOf, type Cfg, type Session } from './session.ts';
+import { drainPerf, heapMB, overBudget } from './perf.ts';
+import { clockJump } from './quiesce.ts';
 
 export interface Failure { invariant: string; message: string; step: number }
 export interface RunOutcome {
@@ -32,6 +34,8 @@ const PASTES: [string, boolean][] = [
 ];
 
 export const setupArgv = (doc: string) => [['reset'], ['seed'], ['login'], ['open-doc', doc]];
+
+const FAULTS: string[][] = [['offline', '2'], ['offline', '4'], ['http500', '1'], ['http500', '2'], ['slow', '800', '2']];
 
 const isDismiss = (a: string[]) => (a[0] === 'press' && a.length === 2 && a[1] === 'Escape') || a[0] === 'click-outside';
 
@@ -61,6 +65,7 @@ export class Runner {
   segmentStart = 0;
   navSeen = 0;
   doc = '';
+  heapStart: number | null = null;
   constructor(s: Session) { this.s = s; this.cfg = s.cfg; }
 
   private ed() { return this.cfg.editor; }
@@ -78,8 +83,10 @@ export class Runner {
       if (!r.ok) throw new Error(`setup failed at "${a.join(' ')}": ${r.text}`);
     }
     this.s.errors.drain();
+    await drainPerf(this.s.page);
     this.baseline = await this.state();
     this.navSeen = this.s.navigations;
+    this.heapStart = this.cfg.perf.heapGrowthMB ? await heapMB(this.s.page) : null;
     return steps;
   }
 
@@ -96,24 +103,28 @@ export class Runner {
     // The rng draw happens unconditionally so the stream stays aligned across runs.
     const dismissNow = rng.chance(0.35);
     const kind = overlayOpen && dismissNow ? 'dismiss' : rng.weighted(weights);
+    // A user can't reach anything behind an open dialog: confine targets to it.
+    const dialog = all.find((i) => i.role === 'dialog' || i.role === 'alertdialog');
+    const dialogLabel = dialog ? `${dialog.role}${dialog.name ? ` ${JSON.stringify(dialog.name)}` : ''}` : null;
     const items = all
       // Extra roles (paragraphs, cells...) are selection targets inside the editor only.
-      .filter((i) => !f.overlayRoles.includes(i.role) && (!extra.has(i.role) || i.inEditor) && !i.flags.includes('disabled') && i.reachable && !avoid(i));
+      .filter((i) => !f.overlayRoles.includes(i.role) && (!extra.has(i.role) || i.inEditor) && !i.flags.includes('disabled') && i.reachable && !avoid(i))
+      .filter((i) => !dialogLabel || i.container === dialogLabel);
     switch (kind) {
       case 'click': {
         // Users interact with what is open: bias toward elements inside an open overlay.
         const inOverlay = items.filter((i) => i.container && f.overlayRoles.some((r) => i.container!.startsWith(r)));
-        const pool = inOverlay.length && rng.chance(0.6) ? inOverlay : items;
-        return pool.length ? ['click', rng.pick(pool).target] : ['press', 'Tab'];
+        const pool = rng.chance(0.6) && inOverlay.length ? inOverlay : items;
+        return pool.length ? ['click', pickStable(rng, pool, (i) => i.target).target] : ['press', 'Tab'];
       }
       case 'hover': {
         const hs = items.filter((i) => !i.inEditor);
-        return hs.length ? ['hover', rng.pick(hs).target] : ['press', 'Tab'];
+        return hs.length ? ['hover', pickStable(rng, hs, (i) => i.target).target] : ['press', 'Tab'];
       }
       case 'type': {
         const fields = items.filter((i) => i.role === 'textbox' || i.role === 'searchbox');
         const text = genText(rng);
-        return argvOf('type', fields.length && rng.chance(0.3) ? [rng.pick(fields).target, text] : [text]);
+        return argvOf('type', fields.length && rng.chance(0.3) ? [pickStable(rng, fields, (i) => i.target).target, text] : [text]);
       }
       case 'press': return ['press', rng.pick(KEYS)];
       case 'select': return ['select', rng.pick(SELECT), String(1 + rng.int(5))];
@@ -121,7 +132,9 @@ export class Runner {
       case 'undo': return ['press', 'Mod+Z'];
       case 'redo': return ['press', 'Mod+Shift+Z'];
       case 'dismiss': return rng.chance(0.6) ? ['press', 'Escape'] : ['click-outside'];
-      case 'macro': return [rng.pick(fuzzMacros)];
+      // Macros are fixed step lists that assume the main UI is reachable.
+      case 'macro': return dialogLabel ? (items.length ? ['click', pickStable(rng, items, (i) => i.target).target] : ['press', 'Escape']) : [rng.pick(fuzzMacros)];
+      case 'fault': return ['fault', ...rng.pick(FAULTS)];
     }
     return ['press', 'Tab'];
   }
@@ -141,6 +154,12 @@ export class Runner {
     if (ed) {
       const v = await ed.validate(this.s.page).catch((e) => ({ ok: false, errors: [`validate threw: ${e.message}`] }));
       if (!v.ok) return { invariant: 'editor-check', message: v.errors.join('; '), step: 0 };
+    }
+    const layout = await this.s.layout();
+    if (layout.length) return { invariant: 'layout', message: layout.join('; '), step: 0 };
+    if (hasPerf(this.cfg)) {
+      const over = overBudget(this.cfg.perf, await drainPerf(this.s.page), this.s.lastActionMs);
+      if (over) return { ...over, step: 0 };
     }
     if (isDismiss(argv) && before.length) {
       // Stacked overlays may need one dismissal each; then nothing may remain.
@@ -163,6 +182,7 @@ export class Runner {
     const ed = this.ed();
     const has = async () => !ed || (await Promise.race([ed.ready(this.s.page).then(() => true, () => false), new Promise<boolean>((r) => setTimeout(() => r(false), 2000))]));
     if (!(await has())) {
+      this.s.faults.clear();
       // Not logged: replay re-derives the same recovery through this code path.
       let r = await this.s.run(['open-doc', this.doc], { log: false });
       if (!r.ok) { await this.s.run(['login'], { log: false }); r = await this.s.run(['open-doc', this.doc], { log: false }); }
@@ -193,9 +213,30 @@ export class Runner {
     return b.key === a.key ? 'focus trapped: Tab did not move focus after dismissal' : null;
   }
 
+  /** fuzz.clockStepMs: Date.now() jumps forward at each step boundary. */
+  async tickClock() {
+    if (this.cfg.fuzz.clockStepMs) await clockJump(this.s.page, this.cfg.fuzz.clockStepMs);
+  }
+
+  /** Errors are never silently dropped outside the harness's own teleports. */
+  errorCheck(when: string): Failure | null {
+    const es = this.s.errors.drain();
+    return es.length ? { invariant: 'no-errors', message: `${es.map((e) => `${e.kind}: ${e.message}`).join('; ')} (${when})`, step: 0 } : null;
+  }
+
   async rebaseline() {
     if (this.ed()) await this.ed()!.ready(this.s.page).catch(() => {});
     this.baseline = await this.state();
+    if (this.cfg.perf.heapGrowthMB) this.heapStart = await heapMB(this.s.page);
+  }
+
+  /** Heap growth over the current segment, measured before the reload that ends it. */
+  async heapCheck(): Promise<Failure | null> {
+    const budget = this.cfg.perf.heapGrowthMB;
+    if (!budget || this.heapStart === null) return null;
+    const now = await heapMB(this.s.page);
+    if (now !== null && now - this.heapStart > budget) return { invariant: 'perf-heap', message: `JS heap grew ${(now - this.heapStart).toFixed(1)}MB (${this.heapStart} -> ${now}MB after GC) > ${budget}MB budget`, step: 0 };
+    return null;
   }
 
   async focusEditor() {
@@ -242,20 +283,36 @@ export class Runner {
     if (!eq(undone, this.baseline)) return { invariant: 'undo-all', message: `undo-all did not return to initial state: ${diff(this.baseline, undone)}`, step: 0 };
     const redone = await this.unwind('Mod+Shift+Z');
     if (!eq(redone, final)) return { invariant: 'redo-all', message: `redo-all did not return to the head of history: ${diff(final, redone)}`, step: 0 };
-    this.s.errors.drain();
-    return null;
+    return this.errorCheck('during undo/redo');
   }
 
   async roundTrip(): Promise<Failure | null> {
     const ed = this.ed();
     const app = this.cfg.app;
     if (!ed || !app.settle) return null;
-    await app.settle(this.s.ctx);
+    // Faults end before persistence is judged: the app must recover (retry) on its own.
+    this.s.faults.clear();
+    const late = this.errorCheck('late (after the last step)');
+    if (late) return late;
+    const heap = await this.heapCheck();
+    if (heap) return heap;
+    const t = Date.now();
+    try {
+      await app.settle(this.s.ctx);
+    } catch (e) {
+      return { invariant: 'settle', message: `save never settled: ${(e as Error).message}`, step: 0 };
+    }
+    const settleMs = Date.now() - t;
+    if (this.cfg.perf.settleMs && settleMs > this.cfg.perf.settleMs) return { invariant: 'perf-settle', message: `save took ${settleMs}ms to settle > ${this.cfg.perf.settleMs}ms budget`, step: 0 };
     const before = await this.state();
+    const pre = this.errorCheck('before reload');
+    if (pre) return pre;
     await this.s.page.reload({ waitUntil: 'domcontentloaded' });
     await ed.ready(this.s.page);
+    await this.s.quiet();
     const after = await this.state();
-    this.s.errors.drain();
+    const post = this.errorCheck('after reload');
+    if (post) return post;
     this.baseline = after;
     this.navSeen = this.s.navigations;
     if (!eq(before, after)) return { invariant: 'round-trip', message: `state changed across save+reload: ${diff(before, after)}`, step: 0 };
@@ -266,7 +323,8 @@ export class Runner {
    * Execute a fixed action list (fuzz generation passes `gen` instead).
    * The same code path serves fuzz, replay and shrink, so invariants fire identically.
    */
-  async run(opts: { doc: string; actions?: string[][]; gen?: { rng: Rng; steps: number } }): Promise<RunOutcome> {
+  async run(opts: { doc: string; actions?: string[][]; gen?: { rng: Rng; steps: number }; strict?: boolean }): Promise<RunOutcome> {
+    const strict = opts.strict ?? this.cfg.fuzz.strict;
     const t0 = Date.now();
     const setup = await this.setup(opts.doc);
     const out: RunOutcome = { setup, actions: [], skipped: [], ms: 0 };
@@ -279,14 +337,33 @@ export class Runner {
       out.errors = this.s.errors.drain();
       out.screenshot = await this.s.page.screenshot().catch(() => undefined);
     };
+    // Static layout problems exist before any action: report them at step 0 so the repro is empty.
+    const initial = await this.s.layout();
+    if (initial.length) {
+      await fail({ invariant: 'layout', message: `${initial.join('; ')} (present on load, before any action)`, step: 0 }, null);
+      out.ms = Date.now() - t0;
+      return out;
+    }
     for (let i = 0; i < total; i++) {
       const argv = opts.gen ? await this.next(opts.gen.rng) : opts.actions![i];
       const before = this.ed() ? await this.ed()!.getState(this.s.page).catch(() => null) : null;
       const overlaysBefore = isDismiss(argv) ? await this.overlays() : [];
       const logLen = this.s.log.length;
       const r = await this.s.run(argv, { timeout: this.cfg.fuzz.actionTimeout });
-      if (!r.ok) { out.skipped.push({ step: i + 1, argv, reason: r.text }); this.s.errors.drain(); continue; }
+      if (!r.ok) {
+        // Fast-fail errors (missing/disabled target) are always skips; real actionability
+        // timeouts (covered, never stable) become failures in strict mode.
+        if (strict && /Timeout \d+ms exceeded/.test(r.text)) {
+          out.actions.push(argv); // the repro must replay the action that could not be performed
+          await fail({ invariant: 'actionability', message: `${argv.join(' ')}: ${r.text.replace(/^error: /, '')}`, step: out.actions.length }, before);
+          break;
+        }
+        out.skipped.push({ step: i + 1, argv, reason: r.text });
+        this.s.errors.drain();
+        continue;
+      }
       out.actions.push(...this.s.log.slice(logLen));
+      await this.tickClock();
       const f = await this.stepChecks(argv, overlaysBefore);
       if (f) { await fail({ ...f, step: out.actions.length }, before); break; }
       if (every && (i + 1) % every === 0 && i + 1 < total) {
@@ -296,7 +373,8 @@ export class Runner {
     }
     if (!out.failure) {
       const before = this.ed() ? await this.ed()!.getState(this.s.page).catch(() => null) : null;
-      const f = (await this.undoRedo()) ?? (await this.roundTrip());
+      this.s.faults.clear();
+      const f = this.errorCheck('late (after the last step)') ?? (await this.undoRedo()) ?? (await this.roundTrip());
       if (f) await fail({ ...f, step: out.actions.length }, before);
     }
     out.ms = Date.now() - t0;
@@ -324,34 +402,70 @@ export function diff(a: unknown, b: unknown, p = '$'): string {
 }
 const trunc = (s: string | undefined) => (s && s.length > 120 ? s.slice(0, 117) + '...' : String(s));
 
-/** ddmin over the action list; keeps the subsequence that still fails the same invariant. */
-export async function shrink(runner: Runner, doc: string, actions: string[][], invariant: string, budget: { maxRuns: number; maxSeconds: number }, onProgress?: (n: number, len: number) => void) {
-  const deadline = Date.now() + budget.maxSeconds * 1000;
-  let runs = 0;
-  let last: RunOutcome | null = null;
-  const fails = async (cand: string[][]) => {
-    if (runs >= budget.maxRuns || Date.now() > deadline) return false;
-    runs++;
-    const o = await runner.run({ doc, actions: cand });
-    onProgress?.(runs, cand.length);
-    if (o.failure?.invariant === invariant) { last = o; return true; }
-    return false;
+const hasPerf = (c: Cfg) => !!(c.perf.actionMs || c.perf.longTaskMs || c.perf.cls !== undefined);
+
+/**
+ * Delta debugging (ddmin) with a batch-parallel predicate: candidates of one
+ * round are tested `parallel` at a time and the lowest-index failing one wins,
+ * so the result is identical to the sequential algorithm.
+ */
+export async function ddmin<T>(items: T[], fails: (cand: T[]) => Promise<boolean>, parallel = 1, budget = () => true): Promise<T[]> {
+  const firstFailing = async (cands: T[][]): Promise<number> => {
+    for (let i = 0; i < cands.length; i += parallel) {
+      const batch = cands.slice(i, i + parallel);
+      const res = await Promise.all(batch.map((c) => (budget() ? fails(c) : Promise.resolve(false))));
+      const hit = res.indexOf(true);
+      if (hit >= 0) return i + hit;
+      if (!budget()) return -1;
+    }
+    return -1;
   };
-  let cur = actions;
+  let cur = items;
   let n = 2;
-  while (cur.length >= 2 && runs < budget.maxRuns && Date.now() < deadline) {
+  while (cur.length >= 2 && budget()) {
     const size = Math.ceil(cur.length / n);
-    let reduced = false;
+    const comps: T[][] = [];
     for (let i = 0; i < n; i++) {
       const comp = [...cur.slice(0, i * size), ...cur.slice((i + 1) * size)];
-      if (comp.length && comp.length < cur.length && (await fails(comp))) { cur = comp; n = Math.max(n - 1, 2); reduced = true; break; }
+      if (comp.length && comp.length < cur.length) comps.push(comp);
     }
-    if (!reduced) { if (n >= cur.length) break; n = Math.min(n * 2, cur.length); }
+    const hit = await firstFailing(comps);
+    if (hit >= 0) { cur = comps[hit]; n = Math.max(n - 1, 2); continue; }
+    if (n >= cur.length) break;
+    n = Math.min(n * 2, cur.length);
   }
-  // Final single-step removal pass.
-  for (let i = cur.length - 1; i >= 0 && cur.length > 1; i--) {
-    const cand = [...cur.slice(0, i), ...cur.slice(i + 1)];
-    if (await fails(cand)) cur = cand;
+  // 1-minimality pass: try removing each remaining element (from the end).
+  for (let i = cur.length - 1; i >= 0 && cur.length > 1 && budget(); ) {
+    const idx: number[] = [];
+    for (let j = i; j > i - parallel && j >= 0; j--) idx.push(j);
+    const hit = await firstFailing(idx.map((j) => [...cur.slice(0, j), ...cur.slice(j + 1)]));
+    if (hit >= 0) { const j = idx[hit]; cur = [...cur.slice(0, j), ...cur.slice(j + 1)]; i = Math.min(j, cur.length) - 1; }
+    else i -= idx.length;
   }
-  return { actions: cur, runs, outcome: last as RunOutcome | null };
+  return cur;
+}
+
+/** Shrink a failing action log with a pool of runners (one per worker); keeps the same failing invariant. */
+export async function shrink(runners: Runner[], doc: string, actions: string[][], invariant: string, budget: { maxRuns: number; maxSeconds: number }, onProgress?: (n: number, len: number) => void, strict?: boolean) {
+  const deadline = Date.now() + budget.maxSeconds * 1000;
+  let runs = 0;
+  let last: { len: number; o: RunOutcome } | null = null;
+  const free = [...runners];
+  const waiters: ((r: Runner) => void)[] = [];
+  const acquire = () => new Promise<Runner>((res) => { const r = free.pop(); if (r) res(r); else waiters.push(res); });
+  const release = (r: Runner) => { const w = waiters.shift(); if (w) w(r); else free.push(r); };
+  const within = () => runs < budget.maxRuns && Date.now() < deadline;
+  const fails = async (cand: string[][]) => {
+    runs++;
+    const r = await acquire();
+    try {
+      const o = await r.run({ doc, actions: cand, strict });
+      onProgress?.(runs, cand.length);
+      const ok = o.failure?.invariant === invariant;
+      if (ok && (!last || cand.length <= last.len)) last = { len: cand.length, o };
+      return ok;
+    } finally { release(r); }
+  };
+  const result = await ddmin(actions, fails, runners.length, within);
+  return { actions: result, runs, outcome: (last as { o: RunOutcome } | null)?.o ?? null };
 }

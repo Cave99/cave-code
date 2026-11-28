@@ -16,6 +16,8 @@ async function api(path: string, init?: RequestInit) {
   const res = await fetch(path, { headers: { 'content-type': 'application/json' }, ...init });
   // Redirecting; never settle so callers don't surface an unhandled rejection.
   if (res.status === 401) { location.href = '/login'; return new Promise(() => {}); }
+  // A 5xx must not look like success (found by fz fault http500: "Saved" while nothing was saved).
+  if (!res.ok && res.status !== 404) throw new Error(`HTTP ${res.status} for ${path}`);
   return res.json();
 }
 
@@ -91,16 +93,32 @@ async function renderDoc(id: string) {
     clearTimeout(timer);
     timer = setTimeout(save, 300);
   }
+  // Failed saves keep the edit dirty and retry with capped backoff. Previously a single
+  // failed request left a rejected `inflight` promise that broke every later save, and
+  // surfaced as an unhandled rejection (found by fz fault offline).
+  let retryDelay = 0;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
   async function save() {
-    if (inflight) { await inflight; }
+    if (inflight) await inflight.catch(() => {});
     if (!dirty) return;
     dirty = false;
     status.textContent = 'Saving…';
     inflight = api(`/api/docs/${id}`, { method: 'PUT', body: JSON.stringify({ title: title.value, content: editor.getJSON() }) });
-    await inflight;
-    inflight = null;
-    if (!dirty) status.textContent = 'Saved';
+    try {
+      await inflight;
+      retryDelay = 0;
+      if (!dirty) status.textContent = 'Saved';
+    } catch {
+      dirty = true;
+      retryDelay = Math.min(retryDelay ? retryDelay * 2 : 500, 2000);
+      status.textContent = navigator.onLine ? 'Save failed, retrying…' : 'Offline, retrying…';
+      clearTimeout(retryTimer);
+      retryTimer = setTimeout(save, retryDelay);
+    } finally {
+      inflight = null;
+    }
   }
+  window.addEventListener('online', () => { if (dirty) { clearTimeout(retryTimer); save(); } });
   title.addEventListener('input', scheduleSave);
   // Flush a pending debounced save when leaving the page; otherwise edits made
   // within the debounce window are silently lost (found while triaging fz seed 30).

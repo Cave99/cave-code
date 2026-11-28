@@ -128,20 +128,47 @@ export async function inspect(page: Page, opts: { roles?: Set<string>; all?: boo
   return items;
 }
 
+function formatLine(it: Item): string {
+  let s = `${it.ref} ${it.role}`;
+  if (it.name) s += ` ${JSON.stringify(it.name.length > 60 ? it.name.slice(0, 57) + '...' : it.name)}`;
+  if (it.text && (it.name ? it.role === 'textbox' || it.role === 'searchbox' || it.role === 'combobox' : true)) s += `${it.name ? ' =' : ' :'}${JSON.stringify(it.text.length > 40 ? it.text.slice(0, 37) + '...' : it.text)}`;
+  if (it.desc.nth) s += ` #${it.desc.nth + 1}`;
+  for (const f of it.flags) s += ` [${f}]`;
+  if (it.desc.tid) s += ` tid=${it.desc.tid}`;
+  if (it.desc.frame) s += ` @f${it.desc.frame}`;
+  if (!it.reachable) s += ' ?unreachable';
+  return s;
+}
+
 export function formatItems(items: Item[]): string {
   const lines: string[] = [];
   let lastC: string | undefined = '\0';
   for (const it of items) {
     if (it.container !== lastC) { if (it.container) lines.push(`[${it.container}]`); lastC = it.container; }
-    let s = `${it.ref} ${it.role}`;
-    if (it.name) s += ` ${JSON.stringify(it.name.length > 60 ? it.name.slice(0, 57) + '...' : it.name)}`;
-    if (it.text && (it.name ? it.role === 'textbox' || it.role === 'searchbox' || it.role === 'combobox' : true)) s += `${it.name ? ' =' : ' :'}${JSON.stringify(it.text.length > 40 ? it.text.slice(0, 37) + '...' : it.text)}`;
-    if (it.desc.nth) s += ` #${it.desc.nth + 1}`;
-    for (const f of it.flags) s += ` [${f}]`;
-    if (it.desc.tid) s += ` tid=${it.desc.tid}`;
-    if (it.desc.frame) s += ` @f${it.desc.frame}`;
-    if (!it.reachable) s += ' ?unreachable';
-    lines.push(s);
+    lines.push(formatLine(it));
   }
   return lines.join('\n') || '(no interactive elements)';
+}
+
+/**
+ * Token-cheap change report between two inspections: only elements that
+ * appeared (+), disappeared (-) or changed state (~). Keyed by semantic
+ * target, not ref, so re-snapshots don't show up as churn.
+ */
+export function diffItems(before: Item[], after: Item[]): string {
+  const key = (i: Item) => `${i.container ?? ''}|${i.target}`;
+  const line = (i: Item) => formatLine(i).replace(/^\S+ /, '');
+  const b = new Map(before.map((i) => [key(i), i]));
+  const a = new Map(after.map((i) => [key(i), i]));
+  const out: string[] = [];
+  let lastC: string | undefined = '\0';
+  const head = (c?: string) => { if (c !== lastC) { if (c) out.push(`[${c}]`); lastC = c; } };
+  for (const [k, i] of b) if (!a.has(k)) { head(i.container); out.push(`- ${line(i)}`); }
+  for (const [k, i] of a) {
+    const prev = b.get(k);
+    if (!prev) { head(i.container); out.push(`+ ${formatLine(i)}`); }
+    else if (line(prev) !== line(i)) { head(i.container); out.push(`~ ${formatLine(i)}`); }
+  }
+  const same = after.length - out.filter((l) => l.startsWith('+') || l.startsWith('~')).length;
+  return out.length ? `${out.join('\n')}\n(${same} unchanged)` : `(no change, ${after.length} elements)`;
 }

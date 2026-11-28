@@ -1,50 +1,66 @@
 # fz: stack-agnostic UI fuzzing harness
 
-A token-cheap CLI that AI agents drive against a live web app, plus a seeded mechanical fuzzer
-that runs the same commands in CI. Neither relies on hardcoded E2E scripts: targets come from the live
-accessibility tree (role + accessible name, falling back to `data-testid`), so markup churn doesn't break anything.
+A token-cheap CLI that AI agents drive against a live web app, plus a seeded, parallel mechanical
+fuzzer that runs the same commands in CI. Neither relies on hardcoded E2E scripts: targets come from the
+live accessibility tree (role + accessible name, falling back to `data-testid`), so markup churn doesn't break anything.
 
 ```sh
-npm install
-npm run demo                      # example target on :5173 (Tiptap notes app)
-node bin/fz.js open-doc welcome   # (after: fz login; fz seed) daemon auto-starts
+npm install && npm run demo                     # example target on :5173 (Tiptap notes app)
+node bin/fz.js login && node bin/fz.js seed && node bin/fz.js open-doc welcome
 node bin/fz.js inspect
-node bin/fz.js fuzz --steps 50 --seed 1
+node bin/fz.js fuzz --steps 50 --seed 1 --runs 8 --workers 4
+npm test                                         # unit tests for core
 ```
+- **Agents:** [FUZZING.md](FUZZING.md). **The target app:** [FUZZING_DISCOVERY.md](FUZZING_DISCOVERY.md).
+  **Original brief and decisions:** [initial-idea.md](initial-idea.md).
 
-- **Agents:** read [FUZZING.md](FUZZING.md) (inspect → act → errors → check, flows, repros).
-- **What was discovered about the target:** [FUZZING_DISCOVERY.md](FUZZING_DISCOVERY.md).
+## What it checks
+| Invariant | When |
+|---|---|
+| `no-errors`: uncaught exceptions, console errors, failed/non-2xx HTTP, WebSocket errors (allowlist applied) | every step, end |
+| `editor-check`: schema validity, JSON round-trip, table rectangularity, selection bounds | every step |
+| `layout`: page overflow, zero-size/occluded controls, broken images, clipped labels, WCAG contrast | on load, every step |
+| `perf-*`: long tasks, CLS, action latency (per step); heap growth, save latency (per segment) | opt-in budgets |
+| `overlay-hygiene`: Escape / outside click closes dialogs, listboxes, menus, tooltips; Tab isn't trapped | after dismissals |
+| `undo-all` / `redo-all`: back to the initial state / head of history | end of each segment |
+| `settle`, `round-trip`: the save completes; save → reload → equal (normalized) | every N steps, end |
+| `actionability` (`--strict`): a visible target can't be clicked (covered, unstable) | every step |
+
+Network faults (`offline`, `http500`, `slow`) are fuzz actions too. The app must recover by itself.
 
 ## Layout
 ```
 core/                 stack-agnostic, imports no app/editor code
-  cli.ts              thin client (no Playwright import), talks to the daemon over localhost HTTP
-  daemon.ts           persistent browser; refs, errors and the action log survive between calls
-  session.ts          every daemon command; also used in-process by fuzz/replay
-  spec.ts             command metadata -> --help / --help --json
-  inspect.ts          AI ARIA snapshot -> terse list + semantic targets (iframes, shadow roots)
-  errors.ts           pageerror / console.error / failed + non-2xx HTTP / WebSocket errors, allowlist
-  fuzz.ts             generator, invariants, ddmin shrinker
-  local.ts            fuzz, replay, check-prod; repro writer
-adapters/app/         AppAdapter: login, seed, reset, openDoc, settle
-adapters/editor/      EditorAdapter: ready, getState, load, validate, normalize
-examples/demo-notes/  the example target app
-fuzz.config.ts        baseURL, adapters, budgets, weights, avoid list, allowlist, macros, prodCheck
-fuzz/flows/           recorded flows (JSON), loaded as commands
+  cli.ts              thin client (no Playwright import), --session routing, daemon autostart
+  daemon.ts           one Chromium, many sessions (context + tenant each), per-session queues
+  session.ts          every daemon command; also used in-process by fuzz workers
+  spec.ts             command metadata -> --help / <cmd> --help / --help --json
+  inspect.ts          AI ARIA snapshot -> terse list, semantic targets, diffs (iframes, shadow roots)
+  errors.ts layout.ts perf.ts faults.ts quiesce.ts   signals: errors, visual sanity, perf, faults, determinism
+  fuzz.ts             generator (rendezvous-hash picks), invariants, parallel ddmin
+  local.ts init.ts    fuzz/replay/check-prod with a worker pool; `fz init`
+adapters/app/http.ts  declarative AppAdapter (HTTP endpoints, shell commands, form or storageState login)
+adapters/app/         demo-notes.ts: 10 lines of config on top of http.ts
+adapters/editor/      tiptap.ts: ready, getState, load, validate, normalize
+examples/demo-notes/  the example target (tenant-scoped test endpoints)
+tests/                node:test unit tests for core logic
 ```
-Runtime deps: Playwright only. Arg parsing is `node:util` `parseArgs`. TypeScript runs natively on Node ≥ 22.18 (type stripping).
+Runtime dependency: Playwright only. Arg parsing is `node:util`. TypeScript runs natively on Node 22.18+;
+Node 22.6–22.17 works through an automatic `--experimental-strip-types` re-exec.
 
 ## Porting to another repo
-1. Copy `core/`, `bin/`, `tsconfig.json`; add `playwright` to dependencies.
-2. Write `adapters/app/<app>.ts`. Prefer test-only HTTP endpoints for `login`/`seed`/`reset`, or saved
-   Playwright `storageState` for SSO. `settle()` waits for your save indicator.
-3. Pick or write `adapters/editor/<editor>.ts`: Tiptap/ProseMirror is included. For Lexical, Slate or Quill,
-   write `validate()` from the registered node types (they have no native schema check). Expose the instance as
-   `window.__EDITOR__` behind the build tool's dev flag (`import.meta.env.DEV`,
-   `process.env.NODE_ENV !== 'production'`, or a server flag for template-rendered apps).
-4. Write `fuzz.config.ts`: `baseURL`, `fuzz.doc`, `fuzz.editorTarget` (the editor's role+name), `fuzz.avoid`
-   (logout, destructive actions), the `allowlist` for known noise, and `prodCheck` (build command, output dir, forbidden strings).
-5. Copy `.github/workflows/fuzz.yml` and change the start-app step.
+1. Copy `core/`, `adapters/`, `bin/`, `tsconfig.json`; add `playwright` to dependencies; run `node bin/fz.js init --url <app>`.
+2. Fill in the generated `fuzz.config.ts` (it uses `httpApp`, so usually no adapter code):
+   - **auth:** a test endpoint (`{ post: '/api/test/login' }`), a UI form (`{ form: {...} }`), or SSO/MFA via a
+     saved session: log in once with the CLI, then `fz auth-save .fz/auth.json`, and use `{ storageState: '.fz/auth.json' }`.
+   - **reset/seed:** HTTP endpoints or shell commands (`{ command: 'npm run db:reset' }`, with `FZ_TENANT` set).
+   - **openDoc:** a URL pattern plus a role+name target that proves the page loaded. **settle:** your saved indicator.
+   - Set `isolated: true` once reset/seed/login honour `{tenant}`: that enables `--workers N` and parallel agent
+     sessions on one backend. Without it, use `fuzz.workerBaseURLs` (one app instance per worker).
+3. Editor: use `adapters/editor/tiptap.ts` (any ProseMirror/Tiptap app) or write one for Lexical, Slate or Quill.
+   Those have no native schema check, so `validate()` should be derived from the registered node types. Expose the
+   instance as `window.__EDITOR__` behind the build's dev flag. No editor? Omit `editor`; everything else still runs.
+4. Set `fuzz.avoid` (logout, destructive actions), `allowlist`/`layout.allow` for known noise, `perf` budgets, and
+   `prodCheck`. Copy `.github/workflows/fuzz.yml` and change the start-app step.
 
-Node refuses to strip types inside `node_modules`, so vendor `core/` (as here) rather than installing it as a package,
-or add a `tsc` build step if you publish it.
+Node refuses to strip types inside `node_modules`, so vendor `core/` (as here) rather than installing it as a package.

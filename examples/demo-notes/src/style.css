@@ -6,7 +6,7 @@ nav ul { list-style: none; padding: 0; } nav a[aria-current] { font-weight: 600;
 main { flex: 1; padding: 12px 20px; min-width: 0; }
 main.login { display: grid; place-items: center; } main.login form { display: grid; gap: 8px; width: 260px; }
 header { display: flex; gap: 12px; align-items: center; } header input { font-size: 20px; flex: 1; border: 0; }
-.status { color: #888; font-size: 12px; }
+.status { color: #595959; font-size: 12px; }
 [role=toolbar] { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0; }
 [role=toolbar] button[aria-pressed=true] { background: #dde; }
 .editor .ProseMirror { min-height: 300px; outline: 1px solid #eee; padding: 8px; }

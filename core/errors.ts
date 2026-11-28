@@ -9,6 +9,8 @@ export interface PageError { kind: ErrorKind; message: string; url?: string; t: 
 export class ErrorCollector {
   private buf: PageError[] = [];
   private rules: { kind?: ErrorKind; re: RegExp }[];
+  /** Requests the harness broke on purpose (fault injection) are not app errors. */
+  exempt: (url?: string) => boolean = () => false;
   constructor(allow: AllowRule[]) {
     this.rules = allow.map((r) => ({ kind: r.kind, re: new RegExp(r.match) }));
   }
@@ -19,10 +21,11 @@ export class ErrorCollector {
       page.on('console', (m) => {
         if (m.type() !== 'error') return;
         const loc = m.location();
+        if (this.exempt(loc.url)) return;
         this.push('console', m.text(), loc.url ? `${loc.url}:${loc.lineNumber}` : undefined);
       });
-      page.on('requestfailed', (r) => this.push('network', `${r.method()} ${r.failure()?.errorText ?? 'failed'}`, r.url()));
-      page.on('response', (r) => { if (r.status() >= 400) this.push('network', `${r.request().method()} ${r.status()}`, r.url()); });
+      page.on('requestfailed', (r) => { if (!this.exempt(r.url())) this.push('network', `${r.method()} ${r.failure()?.errorText ?? 'failed'}`, r.url()); });
+      page.on('response', (r) => { if (r.status() >= 400 && !this.exempt(r.url())) this.push('network', `${r.request().method()} ${r.status()}`, r.url()); });
       page.on('websocket', (ws) => {
         ws.on('socketerror', (e) => this.push('websocket', `socketerror: ${e}`, ws.url()));
       });
