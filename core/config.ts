@@ -37,11 +37,12 @@ const DEFAULT_LAYOUT: FuzzConfig['layout'] = {
 
 export function findConfig(cwd = process.cwd()): string {
   for (let d = cwd; ; d = path.dirname(d)) {
-    for (const f of ['fuzz.config.ts', 'fuzz.config.js', 'fuzz.config.mjs']) {
+    // .mts is ESM in any package (fz init writes it when package.json isn't "type": "module").
+    for (const f of ['fuzz.config.ts', 'fuzz.config.mts', 'fuzz.config.js', 'fuzz.config.mjs']) {
       const p = path.join(d, f);
       if (fs.existsSync(p)) return p;
     }
-    if (path.dirname(d) === d) throw new Error('fuzz.config.ts not found (searched up from ' + cwd + ')');
+    if (path.dirname(d) === d) throw new Error('fuzz.config.ts/.mts not found (searched up from ' + cwd + ')');
   }
 }
 

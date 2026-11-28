@@ -54,14 +54,15 @@ test('coverage says plainly when saves are never compared and no outcomes are ch
   assert.ok(c.off.some((x) => x.startsWith('outcome checks (none defined')));
   const withPersist = coverage(cfgOf({ fuzz: { persist: ['textbox "Title"'] } as never, checks: { t: { steps: ['reload'], fuzz: true } } }));
   assert.ok(withPersist.on.includes('round-trip(textbox "Title")'));
-  assert.ok(withPersist.on.some((x) => x === 'outcome checks: 1 (1 in fuzz pool)'));
+  assert.ok(withPersist.on.some((x) => x === 'outcome checks: 1 defined (all run by `fz checks`), 1 replayed mid-fuzz'));
 });
 
 test('workerIsolationError: never let non-isolated workers share a backend', () => {
   const app = { name: 'x' } as never;
   assert.equal(workerIsolationError({ app, fuzz: {} as never }, 1), null);
   assert.match(workerIsolationError({ app, fuzz: {} as never }, 4)!, /needs isolated backend state/);
-  assert.match(workerIsolationError({ app, fuzz: { workerBaseURLs: ['a', 'b'] } as never }, 4)!, /only 2 fuzz.workerBaseURLs/);
+  assert.match(workerIsolationError({ app, fuzz: { workerBaseURLs: ['a', 'b'] } as never }, 4)!, /only 2 distinct fuzz.workerBaseURLs/);
   assert.equal(workerIsolationError({ app, fuzz: { workerBaseURLs: ['a', 'b', 'c', 'd'] } as never }, 4), null);
+  assert.match(workerIsolationError({ app, fuzz: { workerBaseURLs: ['a', 'a', 'a', 'a'] } as never }, 4)!, /only 1 distinct/, 'copies of one URL are one backend');
   assert.equal(workerIsolationError({ app: { name: 'x', isolated: true } as never, fuzz: {} as never }, 8), null);
 });

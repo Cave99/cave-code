@@ -9,6 +9,7 @@ import { argvOf, resolveViewport, type Cfg, type Session } from './session.ts';
 import { displayLine } from './shell.ts';
 import { drainPerf, heapMB, overBudget } from './perf.ts';
 import { clockJump } from './quiesce.ts';
+import { readFields, type FieldState } from './fields.ts';
 
 export interface Failure { invariant: string; message: string; step: number }
 export interface RunOutcome {
@@ -106,17 +107,9 @@ export class Runner {
     return e ? e.normalize(await e.getState(this.s.page)) : null;
   }
 
-  /** Values of fuzz.persist targets (null when absent on this page). */
-  async fields(): Promise<Record<string, string | null>> {
-    const out: Record<string, string | null> = {};
-    for (const t of this.cfg.fuzz.persist) {
-      const d = parseTarget(t);
-      const loc = d ? locate(this.s.page, d) : null;
-      out[t] = loc && (await loc.count().catch(() => 0))
-        ? await loc.inputValue({ timeout: 300 }).catch(async () => ((await loc.textContent().catch(() => null)) ?? '').trim())
-        : null;
-    }
-    return out;
+  /** User-visible state of fuzz.persist targets (checked, selected, value...; null when absent). */
+  async fields(): Promise<Record<string, FieldState>> {
+    return readFields(this.s.page, this.cfg.fuzz.persist);
   }
 
   /** Everything that must survive save + reload: editor state and persisted fields. */
