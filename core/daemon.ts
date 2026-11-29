@@ -10,7 +10,7 @@ import { Session, launch } from './session.ts';
 
 const [configFile, headedFlag] = process.argv.slice(2);
 const cfg = await loadConfig(configFile);
-const browser = await launch(headedFlag === '--headed' ? false : cfg.headless);
+const browser = await launch(headedFlag === '--headed' ? false : cfg.headless, cfg.browser ?? 'chromium');
 const sessions = new Map<string, Session>();
 const queues = new Map<string, Promise<unknown>>();
 const starting = new Map<string, Promise<Session>>();

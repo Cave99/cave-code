@@ -18,7 +18,8 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test --disable-warning=ExperimentalWarning tests/*.test.ts",
     "build": "tsc -p tsconfig.build.json",
-    "prepare": "tsc -p tsconfig.build.json"
+    "prepare": "tsc -p tsconfig.build.json",
+    "bench": "node bench/run.mjs"
   },
   "engines": {
     "node": ">=22.6"
@@ -34,11 +35,21 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./playwright": {
+      "types": "./dist/core/playwright.d.ts",
+      "default": "./dist/core/playwright.js"
     }
   },
   "files": [
     "dist",
     "bin",
+    "vendor/chromium/*/manifest.json",
+    "vendor/chromium/*/*.tar.br.*",
+    "vendor/chromium/*/LICENSE.headless_shell",
+    "vendor/chromium/*/ABOUT",
+    "vendor/chromium/*/deb.deps",
+    "vendor/chromium/*/rpm.deps",
     "README.md",
     "FUZZING.md"
   ]

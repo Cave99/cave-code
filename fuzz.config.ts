@@ -13,8 +13,9 @@ export default defineConfig({
     steps: 50,
     seed: 1,
     doc: 'welcome',
-    // Navigation away from the doc under test ends the run's undo segment; keep the fuzzer on one doc.
-    avoid: ['button "Log out"', 'button "New note"', 'link'],
+    avoid: ['button "Log out"'],
+    // These leave the doc under test: avoided normally, clicked with --navigation follow.
+    stay: ['button "New note"', 'link'],
     roundTripEvery: 25,
     // Saved outside the editor JSON: must survive save + reload too.
     persist: ['textbox "Title"'],

@@ -4,6 +4,7 @@ import type { BrowserContext, CDPSession, Page } from 'playwright';
 import type { PerfBudgets } from './types.ts';
 
 const INIT = `(() => {
+  if (window.__fzPerf) return;
   const p = (window.__fzPerf = { long: [], cls: 0 });
   try { new PerformanceObserver((l) => l.getEntries().forEach((e) => p.long.push(Math.round(e.duration)))).observe({ type: 'longtask', buffered: true }); } catch {}
   try { new PerformanceObserver((l) => l.getEntries().forEach((e) => { if (!e.hadRecentInput) p.cls += e.value; })).observe({ type: 'layout-shift', buffered: true }); } catch {}

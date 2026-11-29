@@ -51,7 +51,7 @@ const cfgOf = (o: Partial<Cfg> & { fuzz?: Partial<Cfg['fuzz']> }) => ({
 test('coverage says plainly when saves are never compared and no outcomes are checked', () => {
   const c = coverage(cfgOf({}));
   assert.ok(c.off.some((x) => x.startsWith('round-trip (no editor adapter and no fuzz.persist')), c.off.join(' | '));
-  assert.ok(c.off.some((x) => x.startsWith('outcome checks (none defined')));
+  assert.ok(c.off.some((x) => x.startsWith('outcome checks + state invariants (none defined')));
   const withPersist = coverage(cfgOf({ fuzz: { persist: ['textbox "Title"'] } as never, checks: { t: { steps: ['reload'], fuzz: true } } }));
   assert.ok(withPersist.on.includes('round-trip(textbox "Title")'));
   assert.ok(withPersist.on.some((x) => x === 'outcome checks: 1 (1 in fuzz pool)'));

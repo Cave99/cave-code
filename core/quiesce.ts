@@ -6,7 +6,9 @@
 // so that work happens inside the step that caused it.
 import type { BrowserContext, Page } from 'playwright';
 
+// Init scripts can run twice in one document (navigation races): every one is idempotent.
 const INIT = (min: number, max: number, scale: number) => `(() => {
+  if (window.__fzBusy) return;
   const pending = new Set(); let io = 0;
   const st = window.setTimeout.bind(window), ct = window.clearTimeout.bind(window);
   window.setTimeout = function (fn, ms, ...a) {
@@ -48,6 +50,7 @@ export async function quiesce(page: Page, capMs: number): Promise<boolean> {
  * logic (undo-history grouping, "edited just now") step-deterministic.
  */
 const CLOCK = `(() => {
+  if (window.__fzClockJump) return;
   const R = Date; let off = 0;
   function D(...a) { return a.length || !new.target ? (new.target ? new R(...a) : R()) : new R(R.now() + off); }
   D.prototype = R.prototype; D.now = () => R.now() + off; D.parse = R.parse; D.UTC = R.UTC;

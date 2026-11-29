@@ -55,6 +55,77 @@ export function parseSnapshot(yaml: string): Node[] {
   return out;
 }
 
+/** Non-interactive visible text (prices, totals, status lines, headings, cells). */
+export interface TextLeaf { ctx: string; role: string; text: string }
+
+/** Roles whose accessible name IS their visible text. */
+const TEXTY = new Set(['heading', 'cell', 'gridcell', 'columnheader', 'rowheader', 'status', 'alert', 'paragraph', 'listitem', 'term', 'definition', 'note', 'caption', 'log', 'marquee', 'timer', 'strong', 'emphasis', 'mark', 'code', 'blockquote']);
+
+export function textLeaves(yaml: string): TextLeaf[] {
+  const out: TextLeaf[] = [];
+  const stack: { depth: number; label: string; skip: boolean }[] = [];
+  for (const line of yaml.split('\n')) {
+    const m = LINE.exec(line);
+    if (!m) continue;
+    const [, ind, role, rawName, , text] = m;
+    const depth = ind.length / 2;
+    while (stack.length && stack[stack.length - 1].depth >= depth) stack.pop();
+    const skip = stack.some((s) => s.skip);
+    const name = rawName ? JSON.parse(`"${rawName}"`) : '';
+    const ctx = [...stack].reverse().find((s) => s.label)?.label ?? '';
+    if (!skip && !INTERACTIVE.has(role)) {
+      const t = (text?.replace(/^"|"$/g, '') ?? '').trim() || (TEXTY.has(role) ? name : '');
+      if (t && t.length <= 200) out.push({ ctx, role, text: t });
+    }
+    // Editors and form controls carry user-typed text: keep it out (their values diff as items).
+    stack.push({ depth, label: CONTAINERS.has(role) || role === 'region' || role === 'main' || role === 'article' ? `${role}${name ? ` ${JSON.stringify(name)}` : ''}` : '', skip: INTERACTIVE.has(role) });
+  }
+  return out;
+}
+
+/**
+ * Text that changed between two states, paired by context ("Total $100.00" -> "Total $90.00"),
+ * capped so a re-rendered list costs a few lines, not a page.
+ */
+export function diffTexts(before: TextLeaf[], after: TextLeaf[], cap = 8): string[] {
+  const key = (t: TextLeaf) => `${t.ctx}|${t.role}`;
+  const group = (ts: TextLeaf[]) => { const m = new Map<string, string[]>(); for (const t of ts) m.set(key(t), [...(m.get(key(t)) ?? []), t.text]); return m; };
+  const b = group(before);
+  const a = group(after);
+  const lines: string[] = [];
+  const changed: string[] = [];
+  const added: string[] = [];
+  const removed: string[] = [];
+  const short = (s: string) => JSON.stringify(s.length > 60 ? s.slice(0, 57) + '...' : s);
+  for (const k of new Set([...b.keys(), ...a.keys()])) {
+    const bs = [...(b.get(k) ?? [])];
+    const as = [...(a.get(k) ?? [])];
+    for (const t of [...bs]) { const i = as.indexOf(t); if (i >= 0) { as.splice(i, 1); bs.splice(bs.indexOf(t), 1); } }
+    const [ctx] = k.split('|');
+    const where = ctx ? ` in ${ctx}` : '';
+    // Pair a removed and an added text only when they are the same thing with a new value:
+    // same shape once numbers are masked ("Total $100.00" -> "Total $90.00"), or the only
+    // change in their context. Otherwise list them as gone/new rather than invent a pairing.
+    const shape = (t: string) => t.replace(/\d+(?:[.,]\d+)*/g, '#');
+    for (let i = 0; i < bs.length; i++) {
+      const j = as.findIndex((x) => shape(x) === shape(bs[i]));
+      if (j < 0) continue;
+      changed.push(`~ text ${short(bs[i])} -> ${short(as[j])}${where}`);
+      bs.splice(i--, 1);
+      as.splice(j, 1);
+    }
+    if (bs.length === 1 && as.length === 1) { changed.push(`~ text ${short(bs[0])} -> ${short(as[0])}${where}`); continue; }
+    for (const t of as) added.push(`+ text ${short(t)}${where}`);
+    for (const t of bs) removed.push(`- text ${short(t)}${where}`);
+  }
+  lines.push(...changed, ...added, ...removed);
+  return lines.length > cap ? [...lines.slice(0, cap), `(+${lines.length - cap} more text changes; inspect --values)`] : lines;
+}
+
+export function formatTexts(ts: TextLeaf[]): string {
+  return ts.map((t) => `  · ${t.role === 'text' ? '' : `${t.role} `}${JSON.stringify(t.text.length > 80 ? t.text.slice(0, 77) + '...' : t.text)}`).join('\n');
+}
+
 export function formatTarget(d: Desc): string {
   const f = d.frame ? `f${d.frame}:` : '';
   if (d.tid) return `${f}tid=${d.tid}${d.tidNth ? `#${d.tidNth + 1}` : ''}`;
@@ -86,8 +157,10 @@ export function locate(page: Page, d: Desc): Locator {
 }
 
 /** Snapshot + resolve each node to a stable semantic descriptor. */
-export async function inspect(page: Page, opts: { roles?: Set<string>; all?: boolean; testids?: boolean } = {}): Promise<Item[]> {
-  const nodes = parseSnapshot(await page.ariaSnapshot({ mode: 'ai' }));
+export async function inspect(page: Page, opts: { roles?: Set<string>; all?: boolean; testids?: boolean; texts?: TextLeaf[] } = {}): Promise<Item[]> {
+  const yaml = await page.ariaSnapshot({ mode: 'ai' });
+  const nodes = parseSnapshot(yaml);
+  if (opts.texts) opts.texts.push(...textLeaves(yaml));
   // Map snapshot frame prefixes (f1, f2...) to page.frames() indices.
   const frameIdx = new Map<string, number>();
   for (const n of nodes) {

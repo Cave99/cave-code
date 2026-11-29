@@ -4,16 +4,18 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { chromium, firefox, webkit, type Browser, type BrowserContext, type Page } from 'playwright';
+import { chromiumExecutable, type BrowserName } from './browser.ts';
 import type { AdapterCtx, FuzzConfig, JSONValue } from './types.ts';
 import { COMMANDS, GLOBAL_OPTS, commandHelp, helpJSON, helpText } from './spec.ts';
 import { ErrorCollector, formatErrors } from './errors.ts';
-import { diffData, diffItems, formatItems, formatTarget, inspect, locate, parseTarget, type Desc, type Item } from './inspect.ts';
+import { diffData, diffItems, diffTexts, formatItems, formatTarget, formatTexts, inspect, locate, parseTarget, type Desc, type Item, type TextLeaf } from './inspect.ts';
 import { layoutIssues } from './layout.ts';
 import { drainPerf, heapMB, installPerf, overBudget } from './perf.ts';
 import { Faults } from './faults.ts';
 import { installClockJump, installQuiesce, quiesce } from './quiesce.ts';
 import { expectOn } from './expect.ts';
+import { checkInvariants, reachedMilestones } from './state.ts';
 import { displayLine, tokenize, toLine } from './shell.ts';
 
 export interface Result {
@@ -30,7 +32,7 @@ export interface Result {
 export type Cfg = FuzzConfig & { root: string };
 
 const isRef = (s: string) => /^(f\d+)?e\d+$/.test(s);
-const SELECT_KEYS: Record<string, string> = {
+export const SELECT_KEYS: Record<string, string> = {
   left: 'Shift+ArrowLeft', right: 'Shift+ArrowRight', up: 'Shift+ArrowUp', down: 'Shift+ArrowDown',
   'word-left': `Shift+${process.platform === 'darwin' ? 'Alt' : 'Control'}+ArrowLeft`,
   'word-right': `Shift+${process.platform === 'darwin' ? 'Alt' : 'Control'}+ArrowRight`,
@@ -81,6 +83,7 @@ export class Session {
   log: string[][] = [];
   shots = 0;
   lastItems: Item[] = [];
+  lastTexts: TextLeaf[] = [];
   /** Main-frame navigation counter (reloads included). */
   navigations = 0;
   navPending = false;
@@ -105,7 +108,19 @@ export class Session {
   /** Fresh context (cookies, storage, history) on the same browser: cheap isolation for fuzz/shrink runs. */
   async newContext() {
     if (this.context) await this.context.close().catch(() => {});
-    this.context = await this.browser.newContext({ baseURL: this.baseURL, viewport: { width: this.viewport.width, height: this.viewport.height }, permissions: ['clipboard-read', 'clipboard-write'] });
+    // Clipboard permissions exist in Chromium only; Firefox/WebKit allow synthetic paste without them.
+    const chromiumLike = this.browser.browserType().name() === 'chromium';
+    const context = await this.browser.newContext({ baseURL: this.baseURL, viewport: { width: this.viewport.width, height: this.viewport.height }, ...(chromiumLike ? { permissions: ['clipboard-read', 'clipboard-write'] } : {}) });
+    await this.wire(context);
+  }
+
+  /**
+   * Instrument a context (perf, quiesce, clock, errors, faults) and open the session's page in it.
+   * `page` adopts an existing page instead (Playwright Test's fixture, see core/playwright.ts).
+   */
+  async wire(context: BrowserContext, page?: Page) {
+    this.context = context;
+    this.browser ??= context.browser()!;
     this.context.setDefaultTimeout(5000);
     await installPerf(this.context);
     const q = this.cfg.fuzz.quiesce;
@@ -115,7 +130,7 @@ export class Session {
     this.faults = new Faults(this.cfg.fuzz.faultUrls);
     this.errors.exempt = (url) => this.faults.isFaulted(url);
     this.errors.attach(this.context);
-    this.page = await this.context.newPage();
+    this.page = page ?? (await this.context.newPage());
     this.page.on('framenavigated', (f) => { if (f === this.page.mainFrame()) { this.navigations++; this.navPending = false; } });
     this.page.on('request', (r) => { if (r.isNavigationRequest() && r.frame() === this.page.mainFrame()) this.navPending = true; });
     this.page.on('requestfailed', (r) => { if (r.isNavigationRequest()) this.navPending = false; });
@@ -181,11 +196,50 @@ export class Session {
     return loc;
   }
 
-  async shot(file?: string, full = false): Promise<string> {
-    const p = file ? path.resolve(file) : path.join(this.cfg.root, '.fz', 'shots', this.id, `${Date.now()}-${++this.shots}.png`);
+  /**
+   * Screenshot fast path for agents. Writes the image and a stable copy at
+   * .fz/shots/<session>/latest.<ext> (read that path; no need to parse output).
+   * - el: crop to one target (a dialog, a row) instead of the whole viewport
+   * - max: downscale so the longest side is <= max px (Chromium: captured scaled, no resize pass)
+   * - jpeg: smaller files; quality 75
+   * - marks: draw each interactive element's ref (e12) on the image, to point at what you see
+   */
+  async shot(file?: string, o: { full?: boolean; el?: string; max?: number; jpeg?: boolean; marks?: Item[] } = {}): Promise<{ path: string; width: number; height: number; bytes: number }> {
+    const ext = o.jpeg ? 'jpg' : 'png';
+    const dir = path.join(this.cfg.root, '.fz', 'shots', this.id);
+    const p = file ? path.resolve(file) : path.join(dir, `${Date.now()}-${++this.shots}.${ext}`);
     fs.mkdirSync(path.dirname(p), { recursive: true });
-    await this.page.screenshot({ path: p, fullPage: full });
-    return path.relative(process.cwd(), p) || p;
+    const page = this.page;
+    const [sx, sy, vw, vh, dw, dh] = await page.evaluate(() => [scrollX, scrollY, innerWidth, innerHeight, document.documentElement.scrollWidth, document.documentElement.scrollHeight]).catch(() => [0, 0, this.viewport.width, this.viewport.height, this.viewport.width, this.viewport.height]);
+    let clip = o.full ? { x: 0, y: 0, width: dw, height: dh } : { x: sx, y: sy, width: vw, height: vh };
+    if (o.el) {
+      const box = await (await this.find(this.resolve(o.el))).boundingBox();
+      if (!box) throw new Error(`${o.el} has no box (hidden?)`);
+      clip = { x: box.x + sx, y: box.y + sy, width: box.width, height: box.height };
+    }
+    if (o.marks?.length) await drawMarks(page, o.marks);
+    let buf: Buffer;
+    try {
+      const scale = o.max ? Math.min(1, o.max / Math.max(clip.width, clip.height)) : 1;
+      if (this.browser.browserType().name() === 'chromium') {
+        // CDP captures at the target scale directly: a 1280px page at max=640 costs no resize.
+        const cdp = await this.context.newCDPSession(page);
+        try {
+          const r = await cdp.send('Page.captureScreenshot', { format: o.jpeg ? 'jpeg' : 'png', ...(o.jpeg ? { quality: 75 } : {}), clip: { ...clip, scale }, captureBeyondViewport: !!o.full || !!o.el });
+          buf = Buffer.from(r.data, 'base64');
+        } finally { await cdp.detach().catch(() => {}); }
+      } else {
+        buf = await page.screenshot({ type: o.jpeg ? 'jpeg' : 'png', ...(o.jpeg ? { quality: 75 } : {}), fullPage: !!o.full, ...(o.el ? { clip: { ...clip, x: clip.x - sx, y: clip.y - sy } } : {}), scale: 'css' });
+      }
+      const w = Math.round(clip.width * scale);
+      const h = Math.round(clip.height * scale);
+      fs.writeFileSync(p, buf);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, `latest.${ext}`), buf);
+      return { path: path.relative(process.cwd(), p) || p, width: w, height: h, bytes: buf.length };
+    } finally {
+      if (o.marks?.length) await page.evaluate(() => document.getElementById('__fz_marks')?.remove()).catch(() => {});
+    }
   }
 
   /** Parse + run one command line. Logged commands are appended (with refs resolved to semantic targets). */
@@ -211,18 +265,22 @@ export class Session {
     try {
       // --diff on an action: snapshot before, report only what appeared/disappeared after.
       const diffAction = !!v.diff && (!!macro || !!spec?.logged);
-      const before = diffAction ? await inspect(this.page, {}) : null;
+      const beforeTexts: TextLeaf[] = [];
+      const before = diffAction ? await inspect(this.page, { texts: beforeTexts }) : null;
       let r: Result;
       if (macro) r = await this.runMacro(name, pos, o);
       else r = await this.exec(name, pos, v as Record<string, unknown>, o);
       if (before && r.ok) {
-        const after = await inspect(this.page, {});
+        const afterTexts: TextLeaf[] = [];
+        const after = await inspect(this.page, { texts: afterTexts });
         this.lastItems = after;
+        this.lastTexts = afterTexts;
         this.refs = new Map(after.map((i) => [i.ref, i.desc]));
-        r.text += '\n' + diffItems(before, after);
-        r.data = { ...(r.data as object), diff: diffData(before, after) };
+        const td = diffTexts(beforeTexts, afterTexts);
+        r.text += '\n' + diffItems(before, after) + (td.length ? '\n' + td.join('\n') : '');
+        r.data = { ...(r.data as object), diff: { ...diffData(before, after), text: td } };
       }
-      if (v.screenshot && !r.screenshot) r.screenshot = await this.shot();
+      if (v.screenshot && !r.screenshot) r.screenshot = (await this.shot()).path;
       return r;
     } catch (e) {
       const lines = (e as Error).message.replace(/\x1b\[[0-9;]*m/g, '').split('\n');
@@ -294,14 +352,21 @@ export class Session {
       }
       case 'inspect': {
         const roles = new Set(String(v.roles ?? '').split(',').filter(Boolean));
-        let items = await inspect(page, { all: !!v.all, roles });
+        const texts: TextLeaf[] = [];
+        let items = await inspect(page, { all: !!v.all, roles, texts });
         const prev = this.lastItems;
+        const prevTexts = this.lastTexts;
         this.lastItems = items;
+        this.lastTexts = texts;
         this.refs = new Map(items.map((i) => [i.ref, i.desc]));
         if (v.in) items = items.filter((i) => i.container?.startsWith(String(v.in)));
-        if (v.diff) return { ok: true, text: diffItems(prev, this.lastItems), data: diffData(prev, this.lastItems) };
+        if (v.diff) {
+          const td = diffTexts(prevTexts, texts);
+          return { ok: true, text: diffItems(prev, this.lastItems) + (td.length ? '\n' + td.join('\n') : ''), data: { ...diffData(prev, this.lastItems), text: td } };
+        }
         const data = items.map(({ ref, role, name, flags, target, container, reachable, desc }) => ({ ref, role, name, tid: desc.tid, flags, target, container, reachable }));
-        return { ok: true, text: formatItems(items), data };
+        const shown = v.in ? texts.filter((t) => t.ctx.startsWith(String(v.in))) : texts;
+        return { ok: true, text: formatItems(items) + (v.values && shown.length ? `\ntext:\n${formatTexts(shown)}` : ''), data: v.values ? { items: data, texts: shown } : data };
       }
       case 'layout': {
         if (!v.viewports) {
@@ -363,8 +428,16 @@ export class Session {
         return { ok: es.length === 0, text: formatErrors(es), data: es };
       }
       case 'screenshot': {
-        const p = await this.shot(pos[0], !!v.full);
-        return { ok: true, text: p, data: { path: p }, screenshot: p };
+        let marks: Item[] | undefined;
+        if (v.marks) {
+          marks = await inspect(page, {});
+          this.lastItems = marks;
+          this.refs = new Map(marks.map((i) => [i.ref, i.desc]));
+        }
+        const r = await this.shot(pos[0], { full: !!v.full, el: v.el as string | undefined, max: v.max ? Number(v.max) : undefined, jpeg: !!v.jpeg, marks });
+        const latest = path.relative(process.cwd(), path.join(this.cfg.root, '.fz', 'shots', this.id, `latest.${v.jpeg ? 'jpg' : 'png'}`));
+        const text = `${r.path} ${r.width}x${r.height} ${Math.round(r.bytes / 1024)}KB (also ${latest})${marks ? `\n${formatItems(marks)}` : ''}`;
+        return { ok: true, text, data: { ...r, latest, ...(marks ? { refs: marks.map((i) => ({ ref: i.ref, target: i.target })) } : {}) }, screenshot: r.path };
       }
       case 'check': {
         const problems: string[] = [];
@@ -374,10 +447,14 @@ export class Session {
         problems.push(...(await this.layout()));
         const over = overBudget(this.cfg.perf, await drainPerf(page), this.lastActionMs);
         if (over) problems.push(`${over.invariant}: ${over.message}`);
+        const inv = await checkInvariants(page, this.cfg.invariants);
+        if (inv.failure) problems.push(`state ${inv.failure.name}: ${inv.failure.message}`);
+        const milestones = await reachedMilestones(page, this.cfg.milestones);
         const overlays = await this.openOverlays();
         const text = problems.length ? problems.join('\n') : 'ok';
-        const extra = (overlays.length ? `\nopen overlays: ${overlays.join(', ')}` : '') + (this.faults.active ? `\nfaults active: ${this.faults.describe()}` : '');
-        return { ok: problems.length === 0, text: text + extra, data: { problems, overlays, faults: this.faults.describe() } };
+        const extra = (overlays.length ? `\nopen overlays: ${overlays.join(', ')}` : '') + (this.faults.active ? `\nfaults active: ${this.faults.describe()}` : '')
+          + (inv.evaluated.length ? `\nasserted: ${inv.evaluated.join(', ')}` : '') + (milestones.length ? `\nmilestones: ${milestones.join(', ')}` : '');
+        return { ok: problems.length === 0, text: text + extra, data: { problems, overlays, faults: this.faults.describe(), asserted: inv.evaluated, milestones } };
       }
       case 'goto': {
         if (!pos[0]) throw new Error('goto <url|path>');
@@ -411,9 +488,13 @@ export class Session {
           tgt = [formatTarget(d)];
         }
         const text = pos[pos.length - 1];
+        // --replace: select what is there first (how users change a quantity or a name);
+        // --submit: Enter afterwards (how users submit a one-field form).
+        if (v.replace) await page.keyboard.press('ControlOrMeta+A');
         await page.keyboard.type(text);
+        if (v.submit) await page.keyboard.press('Enter');
         await this.quiet();
-        this.record(argvOf('type', [...tgt, text]), o);
+        this.record(argvOf('type', [...tgt, text], [...(v.replace ? ['--replace'] : []), ...(v.submit ? ['--submit'] : [])]), o);
         return this.notice({ ok: true, text: 'ok' });
       }
       case 'press': {
@@ -537,7 +618,40 @@ export class Session {
   }
 }
 
-/** Launch Chromium (honours a pre-installed browser via PLAYWRIGHT_BROWSERS_PATH as usual). */
-export function launch(headless = true): Promise<Browser> {
-  return chromium.launch({ headless });
+/** Overlay each item's ref on the page (removed right after the capture). */
+async function drawMarks(page: Page, items: Item[]) {
+  const boxes = (await Promise.all(items.map(async (i) => {
+    const b = await page.locator(`aria-ref=${i.ref}`).boundingBox({ timeout: 300 }).catch(() => null);
+    return b && b.width > 0 && b.height > 0 ? { ref: i.ref, ...b } : null;
+  }))).filter(Boolean) as { ref: string; x: number; y: number; width: number; height: number }[];
+  await page.evaluate((bs) => {
+    const root = document.createElement('div');
+    root.id = '__fz_marks';
+    root.style.cssText = 'position:absolute;left:0;top:0;pointer-events:none;z-index:2147483647';
+    for (const b of bs) {
+      const box = document.createElement('div');
+      box.style.cssText = `position:absolute;left:${b.x + scrollX}px;top:${b.y + scrollY}px;width:${b.width}px;height:${b.height}px;outline:2px solid #e11d48;outline-offset:-1px`;
+      const tag = document.createElement('span');
+      tag.textContent = b.ref;
+      tag.style.cssText = 'position:absolute;left:0;top:0;transform:translateY(-100%);background:#e11d48;color:#fff;font:bold 11px/1.2 monospace;padding:0 3px';
+      box.appendChild(tag);
+      root.appendChild(box);
+    }
+    document.body.appendChild(root);
+  }, boxes);
+}
+
+/**
+ * Launch a browser. Chromium is the bundled headless shell (vendor/chromium, no download) unless
+ * FZ_CHROMIUM / FZ_BROWSER_SOURCE=playwright say otherwise, or a headed window is wanted (the
+ * headless shell has no UI, so headed runs use Playwright's full Chromium if installed).
+ * Firefox and WebKit come from `npx playwright install firefox webkit`.
+ */
+export async function launch(headless = true, name: BrowserName = 'chromium'): Promise<Browser> {
+  if (name === 'firefox') return firefox.launch({ headless });
+  if (name === 'webkit') return webkit.launch({ headless });
+  if (!headless) return chromium.launch({ headless });
+  const exe = await chromiumExecutable();
+  // --disable-dev-shm-usage: small /dev/shm in containers (Docker's 64MB default) crashes renderers.
+  return chromium.launch({ headless, executablePath: exe.path, args: ['--disable-dev-shm-usage'] });
 }

@@ -1,0 +1,320 @@
+{
+  "generatedAt": "2026-11-29T20:50:12.150Z",
+  "runs": 8,
+  "steps": 30,
+  "rows": [
+    {
+      "bug": "clean",
+      "description": "no planted defect (false-positive control)",
+      "checks": {
+        "ok": true,
+        "failed": [],
+        "secs": 3.931
+      },
+      "fuzz": {
+        "ok": true,
+        "invariant": null,
+        "message": null,
+        "seed": null,
+        "viewport": null,
+        "confirmed": null,
+        "shrunk": null,
+        "secs": 38.946
+      },
+      "guided": {
+        "ok": true,
+        "invariant": null,
+        "message": null,
+        "seed": null,
+        "viewport": null,
+        "confirmed": null,
+        "secs": 44.454
+      },
+      "fzCaught": null,
+      "fzGuidedCaught": null,
+      "fzFalsePositive": false,
+      "baseline": {
+        "ok": true,
+        "out": "ok happy path",
+        "secs": 1.143
+      }
+    },
+    {
+      "bug": "discount",
+      "description": "pricing: SAVE20 takes $10 off the total instead of 20% (the discount line still says 20%)",
+      "checks": {
+        "ok": false,
+        "failed": [
+          "checkout-total",
+          "checkout-total@mobile"
+        ],
+        "secs": 4.08
+      },
+      "fuzz": {
+        "ok": false,
+        "invariant": "state",
+        "message": "totals-add-up: total 44000 != subtotal 45000 - discount 9000 (cents)",
+        "seed": 3,
+        "viewport": "desktop",
+        "confirmed": {
+          "reproduced": 2,
+          "of": 2
+        },
+        "shrunk": 3,
+        "secs": 49.191
+      },
+      "guided": {
+        "ok": false,
+        "invariant": "state",
+        "message": "totals-add-up: total 89000 != subtotal 90000 - discount 18000 (cents)",
+        "seed": 2,
+        "viewport": "desktop",
+        "confirmed": {
+          "reproduced": 2,
+          "of": 2
+        },
+        "secs": 102.706
+      },
+      "fzCaught": true,
+      "fzGuidedCaught": true,
+      "fzFalsePositive": false,
+      "baseline": {
+        "ok": true,
+        "out": "ok happy path",
+        "secs": 1.155
+      }
+    },
+    {
+      "bug": "overflow",
+      "description": "layout: the cart table has min-width 700px, so it overflows a phone screen",
+      "checks": {
+        "ok": false,
+        "failed": [
+          "quantity-persists@mobile"
+        ],
+        "secs": 3.746
+      },
+      "fuzz": {
+        "ok": false,
+        "invariant": "layout",
+        "message": "overflow: page is 716px wide in a 375px viewport (e.g. table \"Cart\")",
+        "seed": 1,
+        "viewport": "mobile",
+        "confirmed": {
+          "reproduced": 2,
+          "of": 2
+        },
+        "shrunk": 1,
+        "secs": 11.866
+      },
+      "guided": {
+        "ok": false,
+        "invariant": "layout",
+        "message": "overflow: page is 716px wide in a 375px viewport (e.g. table \"Cart\")",
+        "seed": 1,
+        "viewport": "mobile",
+        "confirmed": {
+          "reproduced": 2,
+          "of": 2
+        },
+        "secs": 14.712
+      },
+      "fzCaught": true,
+      "fzGuidedCaught": true,
+      "fzFalsePositive": false,
+      "baseline": {
+        "ok": true,
+        "out": "ok happy path",
+        "secs": 1.204
+      }
+    },
+    {
+      "bug": "persist",
+      "description": "persistence: quantity changes show \"Saved\" but the server keeps the old quantity",
+      "checks": {
+        "ok": false,
+        "failed": [
+          "quantity-persists",
+          "quantity-persists@mobile"
+        ],
+        "secs": 4.573
+      },
+      "fuzz": {
+        "ok": false,
+        "invariant": "round-trip",
+        "message": "state changed across save+reload: $.fields.spinbutton \"Quantity for Gadget\": \"15\" -> \"1\"",
+        "seed": 3,
+        "viewport": "desktop",
+        "confirmed": {
+          "reproduced": 2,
+          "of": 2
+        },
+        "shrunk": 2,
+        "secs": 35.224
+      },
+      "guided": {
+        "ok": false,
+        "invariant": "round-trip",
+        "message": "state changed across save+reload: $.fields.spinbutton \"Quantity for Gadget\": \"4\" -> \"2\"",
+        "seed": 7,
+        "viewport": "desktop",
+        "confirmed": {
+          "reproduced": 2,
+          "of": 2
+        },
+        "secs": 100.964
+      },
+      "fzCaught": true,
+      "fzGuidedCaught": true,
+      "fzFalsePositive": false,
+      "baseline": {
+        "ok": true,
+        "out": "ok happy path",
+        "secs": 1.067
+      }
+    },
+    {
+      "bug": "multistep",
+      "description": "multi-step: changing a quantity after applying a coupon silently drops the discount",
+      "checks": {
+        "ok": true,
+        "failed": [],
+        "secs": 3.635
+      },
+      "fuzz": {
+        "ok": true,
+        "invariant": null,
+        "message": null,
+        "seed": null,
+        "viewport": null,
+        "confirmed": null,
+        "shrunk": null,
+        "secs": 34.619
+      },
+      "guided": {
+        "ok": false,
+        "invariant": "state",
+        "message": "coupon-is-20-percent: discount 0 != 20% of subtotal 105000 (cents) while SAVE20 is applied",
+        "seed": 2,
+        "viewport": "desktop",
+        "confirmed": {
+          "reproduced": 2,
+          "of": 2
+        },
+        "secs": 206.105
+      },
+      "fzCaught": false,
+      "fzGuidedCaught": true,
+      "fzFalsePositive": false,
+      "baseline": {
+        "ok": true,
+        "out": "ok happy path",
+        "secs": 1.08
+      }
+    },
+    {
+      "bug": "crash",
+      "description": "crash: removing the last item in the cart throws a TypeError in the page",
+      "checks": {
+        "ok": true,
+        "failed": [],
+        "secs": 3.47
+      },
+      "fuzz": {
+        "ok": false,
+        "invariant": "no-errors",
+        "message": "pageerror: TypeError: Cannot read properties of null (reading 'querySelector')",
+        "seed": 1,
+        "viewport": "desktop",
+        "confirmed": {
+          "reproduced": 2,
+          "of": 2
+        },
+        "shrunk": 2,
+        "secs": 37.038
+      },
+      "guided": {
+        "ok": false,
+        "invariant": "no-errors",
+        "message": "pageerror: TypeError: Cannot read properties of null (reading 'querySelector')",
+        "seed": 1,
+        "viewport": "desktop",
+        "confirmed": {
+          "reproduced": 2,
+          "of": 2
+        },
+        "secs": 43.113
+      },
+      "fzCaught": true,
+      "fzGuidedCaught": true,
+      "fzFalsePositive": false,
+      "baseline": {
+        "ok": true,
+        "out": "ok happy path",
+        "secs": 1.23
+      }
+    },
+    {
+      "bug": "escape",
+      "description": "injection: the gift message on the review page is rendered as HTML",
+      "checks": {
+        "ok": true,
+        "failed": [],
+        "secs": 4.009
+      },
+      "fuzz": {
+        "ok": true,
+        "invariant": null,
+        "message": null,
+        "seed": null,
+        "viewport": null,
+        "confirmed": null,
+        "shrunk": null,
+        "secs": 37.296
+      },
+      "guided": {
+        "ok": true,
+        "invariant": null,
+        "message": null,
+        "seed": null,
+        "viewport": null,
+        "confirmed": null,
+        "secs": 42.788
+      },
+      "fzCaught": false,
+      "fzGuidedCaught": false,
+      "fzFalsePositive": false,
+      "baseline": {
+        "ok": true,
+        "out": "ok happy path",
+        "secs": 1.137
+      }
+    }
+  ],
+  "observation": [
+    {
+      "state": "products",
+      "ariaSnapshot": 760,
+      "fzInspect": 204,
+      "fzDiff": null
+    },
+    {
+      "state": "cart, 1 item",
+      "ariaSnapshot": 1572,
+      "fzInspect": 249,
+      "fzDiff": 593
+    },
+    {
+      "state": "cart, coupon applied",
+      "ariaSnapshot": 1631,
+      "fzInspect": 259,
+      "fzDiff": 155
+    },
+    {
+      "state": "review",
+      "ariaSnapshot": 1155,
+      "fzInspect": 205,
+      "fzDiff": 608
+    }
+  ]
+}

@@ -9,6 +9,7 @@ const DEFAULT_FUZZ: FuzzConfig['fuzz'] = {
   doc: 'welcome',
   weights: { click: 5, type: 5, press: 4, select: 2, paste: 1, hover: 1, undo: 1, redo: 1, dismiss: 2, macro: 1, fault: 0 },
   avoid: [],
+  stay: [],
   extraClickRoles: ['cell', 'columnheader', 'paragraph', 'heading', 'listitem'],
   overlayRoles: ['dialog', 'alertdialog', 'listbox', 'menu', 'tooltip'],
   roundTripEvery: 0,
@@ -20,6 +21,10 @@ const DEFAULT_FUZZ: FuzzConfig['fuzz'] = {
   quiesce: { minMs: 50, maxMs: 1000, capMs: 2000 },
   clockStepMs: 0,
   viewports: ['desktop'],
+  browsers: ['chromium'],
+  guided: 0.5,
+  require: [],
+  confirm: 2,
   persist: [],
   navigation: 'return',
   returnOn: '/(login|sign-?in)\\b',
@@ -35,20 +40,26 @@ const DEFAULT_LAYOUT: FuzzConfig['layout'] = {
   allow: [],
 };
 
+export const CONFIG_NAMES = ['fuzz.config.ts', 'fuzz.config.mts', 'fuzz.config.mjs', 'fuzz.config.js', 'fuzz.config.cjs'];
+
 export function findConfig(cwd = process.cwd()): string {
   for (let d = cwd; ; d = path.dirname(d)) {
-    for (const f of ['fuzz.config.ts', 'fuzz.config.js', 'fuzz.config.mjs']) {
+    // .mts/.mjs are ESM whatever the host package's "type" (a CommonJS app can't load a .ts config).
+    for (const f of CONFIG_NAMES) {
       const p = path.join(d, f);
       if (fs.existsSync(p)) return p;
     }
-    if (path.dirname(d) === d) throw new Error('fuzz.config.ts not found (searched up from ' + cwd + ')');
+    if (path.dirname(d) === d) throw new Error(`no fuzz config (${CONFIG_NAMES.join(', ')}) found searching up from ${cwd}`);
   }
 }
 
 export async function loadConfig(file = findConfig()): Promise<FuzzConfig & { root: string }> {
   const mod = await import(pathToFileURL(file).href);
-  const u: UserConfig = mod.default;
-  const root = path.dirname(file);
+  return resolveConfig(mod.default as UserConfig, path.dirname(file));
+}
+
+/** Apply defaults to a user config (what `defineConfig` returned), relative to its directory. */
+export function resolveConfig(u: UserConfig, root: string): FuzzConfig & { root: string } {
   const abs = (p: string) => path.resolve(root, p);
   const cfg: FuzzConfig & { root: string } = {
     root,
@@ -57,6 +68,8 @@ export async function loadConfig(file = findConfig()): Promise<FuzzConfig & { ro
     allowlist: [],
     macros: {},
     checks: {},
+    invariants: {},
+    milestones: {},
     perf: {},
     viewports: { desktop: { width: 1280, height: 800 }, mobile: { width: 375, height: 812 }, ...u.viewports },
     fixturesDir: 'fixtures',
@@ -75,9 +88,29 @@ export async function loadConfig(file = findConfig()): Promise<FuzzConfig & { ro
   // Checks are callable like macros (`fz title-persists`) and fuzzable when fuzz: true.
   for (const [name, c] of Object.entries(cfg.checks)) {
     if (cfg.macros[name]) throw new Error(`check ${name} clashes with a macro/flow of the same name`);
-    cfg.macros[name] = { description: `check: ${c.description ?? name}`, steps: c.steps, fuzz: c.fuzz, atomic: true };
+    cfg.macros[name] = { description: `check: ${c.description ?? name}`, steps: c.steps, fuzz: c.fuzz, atomic: true, requires: c.requires };
+  }
+  // `requires` prepends prerequisite flows (recursively, each once) so a check states only its own steps.
+  const expanded = Object.fromEntries(Object.keys(cfg.macros).map((n) => [n, expandRequires(cfg.macros, n)]));
+  for (const [n, steps] of Object.entries(expanded)) cfg.macros[n] = { ...cfg.macros[n], steps, requires: undefined };
+  for (const ms of Object.values(cfg.checks).map((c) => c.milestone).filter(Boolean)) {
+    if (!cfg.milestones[ms!]) throw new Error(`check milestone ${ms} is not defined in milestones`);
   }
   return cfg;
+}
+
+/** A macro's steps with its `requires` flows' steps in front (cycle-safe, each prerequisite once). */
+export function expandRequires(macros: Record<string, Macro>, name: string, seen = new Set<string>()): string[] {
+  const m = macros[name];
+  if (!m) throw new Error(`requires: unknown flow ${name}`);
+  if (seen.has(name)) throw new Error(`requires: cycle through ${name}`);
+  seen.add(name);
+  const pre: string[] = [];
+  for (const r of m.requires ?? []) {
+    if (!macros[r]) throw new Error(`${name} requires unknown flow ${r}`);
+    pre.push(...expandRequires(macros, r, new Set(seen)));
+  }
+  return [...pre, ...m.steps];
 }
 
 /** Recorded flows live as JSON files and behave exactly like config macros. */

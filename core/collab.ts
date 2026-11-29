@@ -7,7 +7,9 @@
 // machinery works; repro scripts render them as `fz --session ... --tenant ...`.
 import type { JSONValue } from './types.ts';
 import { locateAll, parseTarget } from './inspect.ts';
-import { Runner, diff, eq, type Failure, type RunLike, type RunOpts, type RunOutcome } from './fuzz.ts';
+import { Runner, diff, eq, failureKey, type Failure, type RunLike, type RunOpts, type RunOutcome } from './fuzz.ts';
+import { mergeCoverage } from './coverage.ts';
+import { displayLine } from './shell.ts';
 import { resolveViewport, type Session } from './session.ts';
 
 export const COLLAB_IDS = ['a', 'b'] as const;
@@ -39,21 +41,22 @@ export class CollabRunner implements RunLike {
     const out: RunOutcome = { setup, actions: [], skipped: [], ms: 0 };
     const fail = async (f: Failure, who: 'a' | 'b', before: JSONValue) => {
       const x = this.r[who];
-      out.failure = { ...f, message: `[user ${who}] ${f.message}` };
+      out.failure = { ...f, message: `[user ${who}] ${f.message}`, key: failureKey(f) };
       out.stateBefore = before;
       out.stateAfter = x.cfg.editor ? await x.cfg.editor.getState(x.s.page).catch(() => null) : null;
       out.errors = [...a.s.errors.drain(), ...b.s.errors.drain()];
       out.screenshot = await x.s.page.screenshot().catch(() => undefined);
     };
-    const total = opts.gen ? opts.gen.steps : opts.actions!.length;
+    const prefix = opts.prefix ?? [];
+    const total = prefix.length + (opts.gen ? opts.gen.steps : opts.actions!.length);
     for (let i = 0; i < total; i++) {
       let who: 'a' | 'b';
       let argv: string[];
-      if (opts.gen) {
+      if (opts.gen && i >= prefix.length) {
         who = opts.gen.rng.chance(0.5) ? 'a' : 'b';
         argv = await this.r[who].next(opts.gen.rng);
       } else {
-        const [tag, ...rest] = opts.actions![i];
+        const [tag, ...rest] = i < prefix.length ? prefix[i] : opts.actions![i - prefix.length];
         who = tag === '@b' ? 'b' : 'a';
         argv = rest;
       }
@@ -67,7 +70,8 @@ export class CollabRunner implements RunLike {
       await other.s.quiet();
       if (!res.ok && res.assertion) {
         out.actions.push(...x.s.log.slice(logLen).map((l) => [`@${who}`, ...l]), [`@${who}`, ...(res.failedArgv ?? argv)]);
-        await fail({ invariant: 'outcome', message: `${(res.failedArgv ?? argv).join(' ')}: ${res.errors?.[0] ?? res.text}`, step: out.actions.length }, who, before);
+        const subject = displayLine(res.failedArgv ?? argv);
+        await fail({ invariant: 'outcome', subject, message: `${subject}: ${res.errors?.[0] ?? res.text}`, step: out.actions.length }, who, before);
         break;
       }
       if (!res.ok) {
@@ -82,7 +86,7 @@ export class CollabRunner implements RunLike {
       }
       out.actions.push(...x.s.log.slice(logLen).map((l) => [`@${who}`, ...l]));
       await x.tickClock();
-      const f = (await x.stepChecks(argv, overlaysBefore)) ?? other.errorCheck('while the other user acted');
+      const f = (await x.stepChecks(argv, overlaysBefore)) ?? other.errorCheck('while the other user acted') ?? (await x.observe(out.actions.length));
       if (f) { await fail({ ...f, step: out.actions.length }, f.message.includes('other user') ? (who === 'a' ? 'b' : 'a') : who, before); break; }
     }
     if (!out.failure) {
@@ -90,6 +94,8 @@ export class CollabRunner implements RunLike {
       if (f) await fail(f.failure, f.who, null);
     }
     out.ms = Date.now() - t0;
+    const cfgName = `${a.s.viewport.name === 'default' ? 'desktop' : a.s.viewport.name}/${a.s.browser.browserType().name()}`;
+    out.coverage = { ...mergeCoverage([a.trace.toCoverage(0, cfgName), b.trace.toCoverage(0, cfgName)]), runs: 1, actions: out.actions.length };
     return out;
   }
 

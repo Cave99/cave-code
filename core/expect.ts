@@ -25,7 +25,11 @@ const show = (s: string | null) => (s === null ? 'nothing' : JSON.stringify(s.le
 
 /** Concatenated text of a ProseMirror-style JSON doc (any editor whose JSON has `text` leaves). */
 export function docText(n: unknown): string {
+  if (typeof n === 'string') return n;
+  if (Array.isArray(n)) return n.map(docText).join('');
   if (!n || typeof n !== 'object') return '';
+  // DOM-tree states (contenteditable adapter): { t: tag, c: children }; blocks end lines.
+  if ('t' in n) { const o = n as { t: string; c?: unknown[] }; const inner = (o.c ?? []).map(docText).join(''); return /^(p|div|h[1-6]|li|blockquote|pre|tr)$/.test(o.t) ? inner + '\n' : inner; }
   const o = n as { text?: string; content?: unknown[] };
   return (o.text ?? '') + (o.content ?? []).map(docText).join(o.content && o.content.some((c) => (c as { type?: string }).type !== 'text') ? '\n' : '');
 }
@@ -34,7 +38,7 @@ export function docText(n: unknown): string {
 async function once(page: Page, subject: string, d: Desc | null, as: Assertion[], editor?: EditorAdapter): Promise<string | null> {
   for (const a of as) {
     if (subject === 'url' || subject === 'editor') {
-      const got = subject === 'url' ? page.url() : docText(await editor!.getState(page));
+      const got = subject === 'url' ? page.url() : docText(await editor!.getState(page)).replace(/\n+$/, '');
       if (a.key !== 'value' && a.key !== 'text') return `${subject} supports value/text assertions only`;
       if (!matches(a, got)) return `expected ${subject} ${a.key}${a.op}${JSON.stringify(a.want)}, got ${show(got)}`;
       continue;

@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: '17 3 * * *' # nightly exploratory sweep with fresh seeds
+    - cron: '17 3 * * *' # nightly exploratory sweep with fresh seeds + the detection benchmark
 jobs:
   fuzz:
     runs-on: ubuntu-latest
@@ -14,7 +14,9 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      # No `playwright install`: fz ships its own Chromium (vendor/chromium). doctor unpacks it
+      # and checks the OS has its shared libraries.
+      - run: node bin/fz.js doctor --no-app
       - run: npx tsc -p .
       - run: npm test
       - name: Prod bundle must not expose dev-only bridges
@@ -25,20 +27,25 @@ jobs:
           for i in $(seq 1 60); do curl -sf http://localhost:5173/login > /dev/null && exit 0; sleep 1; done
           cat app.log; exit 1
       - name: Outcome checks (did the app do the right thing?)
-        run: node bin/fz.js checks --viewport all
+        run: node bin/fz.js checks --viewport all --junit reports/checks.xml
       - name: Fuzz (fixed seeds on PRs, fresh seeds nightly; 4 parallel workers, strict)
         run: |
           SEED=1
           if [ "${{ github.event_name }}" = "schedule" ]; then SEED=$(( ${{ github.run_number }} * 100 )); fi
-          node bin/fz.js fuzz --steps 50 --seed $SEED --runs 12 --workers 4 --strict
+          node bin/fz.js fuzz --steps 50 --seed $SEED --runs 12 --workers 4 --strict --junit reports/fuzz.xml
       - name: Fuzz at mobile width
         run: node bin/fz.js fuzz --steps 50 --seed 1 --runs 8 --workers 4 --viewport mobile --strict
       - name: Fuzz two users on one document (lost updates, convergence)
         run: node bin/fz.js fuzz --steps 30 --seed 1 --runs 8 --workers 4 --collab
       - name: Fuzz multi-page workflows (follow navigation)
         run: node bin/fz.js fuzz --steps 40 --seed 1 --runs 8 --workers 4 --navigation follow
-      - name: Package builds and installs
+      - name: Package builds
         run: npm run build && npm pack --dry-run > /dev/null
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-reports
+          path: reports/
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
@@ -47,3 +54,91 @@ jobs:
             repro/
             .fz/runs/
             app.log
+
+  # A multi-route app with no editor, fuzzed as a sharded matrix whose coverage is merged and
+  # judged as a whole: the run fails if no shard reached checkout review or asserted the totals.
+  shop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      matrix: { shard: [1, 2] }
+    defaults:
+      run: { working-directory: examples/reference-shop }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+        working-directory: .
+      - name: Start the shop
+        run: |
+          node server.mjs > shop.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://localhost:5180/login > /dev/null && exit 0; sleep 1; done
+          cat shop.log; exit 1
+      - run: node ../../bin/fz.js doctor
+      - run: node ../../bin/fz.js checks --viewport all --junit reports/checks-${{ matrix.shard }}.xml
+      - name: Fuzz (this shard of 16 seeds x 2 viewports)
+        run: node ../../bin/fz.js fuzz --runs 16 --seed 1 --shard ${{ matrix.shard }}/2 --coverage-out reports/coverage-${{ matrix.shard }}.json --junit reports/fuzz-${{ matrix.shard }}.xml
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shop-${{ matrix.shard }}
+          path: |
+            examples/reference-shop/reports/
+            examples/reference-shop/repro/
+
+  shop-coverage:
+    needs: shop
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with: { pattern: shop-*, merge-multiple: true, path: shop-artifacts }
+      - name: Merged coverage must reach review and confirmation, and assert both invariants
+        working-directory: examples/reference-shop
+        run: node ../../bin/fz.js coverage ../../shop-artifacts/reports/coverage-*.json --require milestone:review,milestone:confirmed,invariant:totals-add-up,invariant:coupon-is-20-percent
+
+  # The installed package, not the source checkout: pack it, install it into fresh CommonJS and
+  # ESM projects, scaffold a config, and run the shop's checks through `npx fz`.
+  packed-install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      matrix: { type: [commonjs, module] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci && npm run build && npm pack
+      - name: Fresh ${{ matrix.type }} host project
+        run: |
+          mkdir -p /tmp/host && cd /tmp/host
+          npm init -y > /dev/null && npm pkg set type=${{ matrix.type }}
+          npm install "$GITHUB_WORKSPACE"/fz-*.tgz
+          npx fz init --url http://localhost:5180
+          npx fz config > /dev/null
+          npx fz doctor --no-app
+      - name: Run the reference shop's checks through the installed package
+        run: |
+          node examples/reference-shop/server.mjs > shop.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://localhost:5180/login > /dev/null && break; sleep 1; done
+          sed "s#from '../../index.ts'#from 'fz'#" examples/reference-shop/fuzz.config.mts > /tmp/host/fuzz.config.mts
+          cd /tmp/host && npx fz checks && npx fz fuzz --runs 2 --steps 15 --seed 1
+
+  bench:
+    if: github.event_name == 'schedule' || contains(github.event.head_commit.message, '[bench]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: node bench/run.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bench
+          path: bench/RESULTS.md

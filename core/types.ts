@@ -2,6 +2,8 @@
 // here; core never imports adapters. Type-only Playwright imports keep the
 // thin CLI client from loading Playwright at runtime.
 import type { Page, BrowserContext } from 'playwright';
+import type { BrowserName } from './browser.ts';
+export type { BrowserName } from './browser.ts';
 
 export type JSONValue = null | boolean | number | string | JSONValue[] | { [k: string]: JSONValue };
 
@@ -63,6 +65,8 @@ export interface Macro {
   fuzz?: boolean;
   /** Log as one action (outcome checks): replay/shrink treat it as indivisible. */
   atomic?: boolean;
+  /** Flows/macros to run first (their steps are prepended), e.g. ['add-to-cart']. */
+  requires?: string[];
 }
 
 /**
@@ -73,8 +77,12 @@ export interface Macro {
 export interface Check {
   description?: string;
   steps: string[];
-  /** Document to start from (default fuzz.doc). */
+  /** Document/page to start from (default fuzz.doc). */
   doc?: string;
+  /** Flows/macros that get the app into this check's starting state, run before `steps`. */
+  requires?: string[];
+  /** Milestone this check proves was reached (coverage counts it as reached when the check passes). */
+  milestone?: string;
   /**
    * Also run it as a fuzz action, from whatever state the fuzzer has reached. Only for
    * state-independent checks (they set an absolute state, e.g. "set title to X", not
@@ -82,6 +90,45 @@ export interface Check {
    */
   fuzz?: boolean;
 }
+
+/** Helpers handed to a state invariant's `assert` (all read-only, short timeouts). */
+export interface InvariantHelpers {
+  page: Page;
+  url: string;
+  /** Visible text of a target (role "name" / tid=...), null if absent. */
+  text(target: string): Promise<string | null>;
+  /** Form value (or text) of a target, null if absent. */
+  value(target: string): Promise<string | null>;
+  /** First number in a target's text: "$1,234.50" -> 1234.5, "-3 items" -> -3. null if none. */
+  num(target: string): Promise<number | null>;
+  visible(target: string): Promise<boolean>;
+  count(target: string): Promise<number>;
+}
+
+/**
+ * A business rule checked after EVERY fuzz step (and by `fz check`) whenever it applies:
+ * "on the review page, total = subtotal - discount". Unlike a scripted check it needs no
+ * journey: whatever sequence the fuzzer used to reach the state, the rule is asserted there.
+ */
+export interface StateInvariant {
+  description?: string;
+  /** Applies only while this target is visible, e.g. 'heading "Review order"'. */
+  when?: string;
+  /** ...and/or while the URL path matches this regex. */
+  route?: string;
+  /** Declarative: `<target|url> <assertion>...` lines, as for `fz expect`. */
+  expect?: string[];
+  /** Code: return true/undefined to pass; false or a message to fail. */
+  assert?: (h: InvariantHelpers) => Promise<boolean | string | void> | boolean | string | void;
+  /** How long a failing rule may take to start holding (async renders). Default 500ms. */
+  timeoutMs?: number;
+}
+
+/** A state worth reaching (and reporting): a target that is visible there, and/or a URL regex. */
+export type Milestone = string | { when?: string; route?: string; description?: string };
+
+/** A value that must survive save + reload but is not a plain field (canvas, custom widget). */
+export interface PersistGetter { name: string; get(page: Page): Promise<string | null> }
 
 export type ActionKind =
   | 'click' | 'type' | 'press' | 'hover' | 'select' | 'paste'
@@ -93,8 +140,13 @@ export interface FuzzOptions {
   /** Fixture/doc the run starts from. */
   doc: string;
   weights: Partial<Record<ActionKind, number>>;
-  /** Targets never clicked/hovered: `role` or `role "name regex"` or `tid=...`. */
+  /** Targets never clicked/hovered: `role` or `role "name regex"` or `tid=...`. Always honoured. */
   avoid: string[];
+  /**
+   * Targets avoided only in navigation 'return' mode because they leave the page under test
+   * (links, "New note"). `--navigation follow` clicks them; `avoid` still applies there.
+   */
+  stay: string[];
   /** Roles the fuzzer may click/hover in addition to standard interactive roles. */
   extraClickRoles: string[];
   /** Roles counted as overlays for the hygiene invariant. */
@@ -131,7 +183,7 @@ export interface FuzzOptions {
    * Targets whose values must survive save + reload (e.g. 'textbox "Title"'): part of the
    * round-trip invariant alongside editor state, and enough on their own when there is no editor.
    */
-  persist: string[];
+  persist: (string | PersistGetter)[];
   /**
    * When an action navigates elsewhere: 'return' teleports back to the doc under test (focused
    * fuzzing); 'follow' keeps fuzzing wherever the app went (multi-page workflows), returning
@@ -141,6 +193,18 @@ export interface FuzzOptions {
   returnOn: string;
   /** Viewport presets each fuzz seed runs at (`--viewport name|all` overrides). */
   viewports: string[];
+  /** Browser engines each fuzz seed runs in (`--browser name|all` overrides). Default ['chromium']. */
+  browsers: BrowserName[];
+  /**
+   * Coverage-guided generation: probability that a seed starts by replaying a saved corpus
+   * prefix (one that reached new routes, UI states or milestones) instead of the start page.
+   * 0 disables. The corpus lives in .fz/corpus and is frozen for the duration of a run.
+   */
+  guided: number;
+  /** Coverage the run must reach, e.g. ['milestone:review', 'invariant:review-total>=3', 'route:/checkout']. */
+  require: string[];
+  /** Re-run a failure this many times before reporting it, to label it stable or flaky. */
+  confirm: number;
   /** Per-action timeout in ms. A timed-out action is skipped, unless `strict`. */
   actionTimeout: number;
   /** Fail (invariant `actionability`) when an action times out instead of skipping it. */
@@ -194,6 +258,12 @@ export interface FuzzConfig {
   macros: Record<string, Macro>;
   /** Named outcome checks (see Check). Also callable as commands: `fz <name>`. */
   checks: Record<string, Check>;
+  /** Business rules asserted after every step wherever they apply (see StateInvariant). */
+  invariants: Record<string, StateInvariant>;
+  /** Named states the coverage report tracks and the guided fuzzer steers toward. */
+  milestones: Record<string, Milestone>;
+  /** Engine for agent sessions (`fz` daemon). Default chromium (bundled). */
+  browser?: BrowserName;
   fuzz: FuzzOptions;
   layout: LayoutOptions;
   perf: PerfBudgets;

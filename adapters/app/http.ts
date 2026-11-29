@@ -19,14 +19,21 @@ export interface HttpAppSpec {
    * fetches included), for backends that scope data by header, e.g. 'X-Tenant'.
    */
   tenantHeader?: string;
-  login:
+  /** Omit for apps without auth. */
+  login?:
     | Req
     | { storageState: string }
     | { form: { url: string; fields: Record<string, string>; submit: string; waitForURL?: string } };
   reset?: Req | Cmd;
   /** POST all (or one named) fixtures as `{ [key]: fixtures, tenant }`, or run a command (FZ_FIXTURE set). */
   seed?: { post: string; key?: string } | Cmd;
-  openDoc: { url: string; ready: string };
+  /**
+   * The page under test: `url` may contain {id} (the fixture/doc id `fz open-doc <id>` and
+   * fuzz.doc pass); `ready` is a target that proves it rendered. For apps that are not
+   * document editors, `start` is the same thing under a plainer name.
+   */
+  openDoc?: { url: string; ready?: string };
+  start?: { url: string; ready?: string };
   /** Saved indicator: a target whose text must equal `text`; or wait for network idle. */
   settle?: { status: string; text: string; timeoutMs?: number } | { networkIdle: true };
 }
@@ -62,12 +69,15 @@ const target = (t: string) => {
 };
 
 export function httpApp(spec: HttpAppSpec): AppAdapter {
+  const open = spec.openDoc ?? spec.start;
+  if (!open) throw new Error(`httpApp ${spec.name}: set start: { url, ready } (or openDoc for document apps)`);
   return {
     name: spec.name,
     isolated: spec.isolated,
     async login(ctx) {
       if (spec.tenantHeader) await ctx.context.setExtraHTTPHeaders({ [spec.tenantHeader]: ctx.tenant });
       const l = spec.login;
+      if (!l) return;
       if ('storageState' in l) {
         // Captured once with `fz auth-save` after a real (SSO/MFA) login.
         const st = JSON.parse(fs.readFileSync(l.storageState, 'utf8'));
@@ -101,9 +111,10 @@ export function httpApp(spec: HttpAppSpec): AppAdapter {
       await request(ctx, { post: sd.post, data: { [sd.key ?? 'docs']: fixtures(ctx.fixturesDir, name), tenant: ctx.tenant } }, 'seed');
     },
     async openDoc(ctx, id) {
-      await ctx.page.goto(sub(spec.openDoc.url, { id: encodeURIComponent(id), tenant: ctx.tenant }) as string, { waitUntil: 'domcontentloaded' });
-      await locate(ctx.page, target(spec.openDoc.ready)).waitFor({ timeout: 10000 }).catch((e) => {
-        throw new Error(/login|sign-?in/i.test(ctx.page.url()) ? `redirected to ${new URL(ctx.page.url()).pathname}: run \`fz login\` first` : `${spec.openDoc.ready} did not appear for ${id}: ${e.message.split('\n')[0]}`);
+      await ctx.page.goto(sub(open.url, { id: encodeURIComponent(id), tenant: ctx.tenant }) as string, { waitUntil: 'domcontentloaded' });
+      if (!open.ready) return void (await ctx.page.waitForLoadState('load'));
+      await locate(ctx.page, target(open.ready)).waitFor({ timeout: 10000 }).catch((e) => {
+        throw new Error(/login|sign-?in/i.test(ctx.page.url()) ? `redirected to ${new URL(ctx.page.url()).pathname}: run \`fz login\` first` : `${open.ready} did not appear for ${id}: ${e.message.split('\n')[0]}`);
       });
     },
     settle: spec.settle

@@ -41,7 +41,13 @@ e26 button "Add row" [disabled]
 f1e14 textbox "Title" ="Welcome" [active]   <- value, focus
 e90 generic :"raw div" [clickable] ?unreachable   <- no role/name/testid: add a data-testid
 ```
-`--diff` output (on any action, or `inspect --diff`): `+` appeared, `-` gone, `~` changed, then `(N unchanged)`.
+`--diff` output (on any action, or `inspect --diff`): `+` appeared, `-` gone, `~` changed, then `(N unchanged)`,
+then changed visible text (prices, totals, status lines, headings), paired by where it is:
+```
+~ text "$100.00" -> "$90.00" in main
++ text "SAVE20 applied" in main
+```
+`inspect --values` lists that text in full (one `· "…"` line each) under the element list.
 - Refs (`e12`) last until the next inspect, or the next `--diff`. Use `inspect --in dialog` to list one container.
 - Every action reports `! N new page errors` the moment something breaks, and `! slow: …` over the perf budget.
 
@@ -55,6 +61,7 @@ near misses; disabled targets say so; covered targets name the element that inte
 ```sh
 fz type 'textbox "Title"' 'Q3 plan'   # click the target, then real key events
 fz type 'more text'                   # into whatever has focus
+fz type 'spinbutton "Qty"' 3 --replace --submit   # select existing content first; Enter afterwards
 fz press Mod+B ArrowLeft*3 Enter      # Mod = Ctrl/Cmd; *n repeats
 fz select word-left 2                 # also left/right/up/down/home/end/all
 fz paste '<b>x</b>' --html            # real Mod+V from the clipboard
@@ -63,6 +70,18 @@ fz fault offline 3                    # next 3 actions: API offline (also http50
 ```
 Faults only hit `fuzz.faultUrls`; the requests themselves aren't errors, but the app's reaction is.
 
+### Seeing the page (screenshots, fast)
+```sh
+fz screenshot --max 800 --jpeg        # ~40KB, longest side 800px (scaled at capture, no resize pass)
+fz screenshot --marks                 # every interactive element boxed and labelled with its ref, + the ref list
+fz screenshot --el dialog             # crop to one target: a dialog, 'row "Apples"', 'table "Cart"'
+fz click e12 --screenshot             # any command: act, then attach a screenshot
+```
+Every screenshot is also written to `.fz/shots/<session>/latest.png` (`.jpg` with `--jpeg`), so you can read a fixed
+path after any command without parsing output. `--marks` is the quickest way to connect what you see to what you can
+click: the labels are the same refs `fz click e12` takes. Failures always carry one: `repro/<dir>/failure.png`, and
+`fz replay <dir> --shots` saves a JPEG after every step (`replay-steps/007-click.jpg`) listed with its action.
+
 ### Bridge, layout, perf
 - `fz editor-state [--normalized]` · `fz editor-check` · `fz editor-load fixtures/x.json` (setup only).
   Never use the bridge to make the change you're testing. Drive the UI and read with the bridge.
@@ -70,6 +89,22 @@ Faults only hit `fuzz.faultUrls`; the requests themselves aren't errors, but the
   No screenshot needed. Use `fz screenshot` only when a human or a vision model must judge looks.
 - `fz perf`: last action ms, long tasks since the last call, CLS, retained heap (MB after GC).
 - `fz viewport mobile` (presets in config, or `390x844`) · `fz layout --viewports` checks every preset in one call.
+
+## State invariants (business rules, checked everywhere)
+A check proves one journey. An invariant states a rule and fz asserts it after **every** step wherever it applies,
+so whatever sequence the fuzzer used to get there is checked:
+```ts
+invariants: {
+  'totals-add-up': { when: 'status "Total"',
+    assert: async ({ num }) => (await num('status "Total"')) === (await num('status "Subtotal"'))! - (await num('status "Discount"'))! || 'total != subtotal - discount' },
+  'saved-badge': { route: '^/doc/', expect: [`'status "Save state"' text~=^(Saved|Saving)`] },
+},
+milestones: { review: 'heading "Review order"', confirmed: { route: '^/orders/' } },
+```
+Helpers: `text`, `value`, `num` (first number: `"$1,234.50"` -> 1234.5), `visible`, `count`, `page`, `url`. `fz check`
+evaluates the ones that apply to the page you're on and lists them (`asserted: totals-add-up`).
+A failure is a shrinkable `state` failure. The end-of-run coverage says how often each rule was asserted, and which
+were **never** asserted (the page they apply to was never reached): add a milestone and `--require` it.
 
 ## Outcome checks (what users care about)
 Name the outcomes that matter in `fuzz.config.ts`. They're CLI lines ending in `expect`, so they run from fresh state
@@ -82,6 +117,8 @@ checks: { 'title-persists': { description: 'Renamed note keeps its title after r
 `fuzz: true` replays it mid-fuzz from random states: a failing `expect` becomes a shrinkable `outcome` failure.
 Use `fuzz: true` only for checks that set an absolute state ("set title to X"), not toggles. A recorded flow that ends
 in `expect` lines is a check in waiting: `fz flow-save`, then move it under `checks`.
+`requires: ['two-widgets']` runs prerequisite flows first (recursively), so a check states only its own steps;
+`milestone: 'review'` counts the milestone as reached when the check passes.
 
 ## Exploring flows semantically
 1. Name the flow in user terms ("turn a list item into a table row") and teleport to a fixture that sets it up.
@@ -116,7 +153,20 @@ returning to the doc.
 document (`collab-converge`). A user who edited since their last load must keep their work, or be shown the
 `fuzz.collab.conflict` target (`lost-update`). Use `collab.expect: 'converge'` for real-time apps (live states must match).
 `fz config` prints every effective setting.
-A failure writes `repro/<time>-seed<n>/`, shrinks it with parallel ddmin, and exits 1.
+A failure is replayed `--confirm 2` times (stable vs FLAKY), written to `repro/<time>-seed<n>/`, shrunk with parallel
+ddmin to the smallest log that still shows *the same bug* (same check/rule/diff path/issue, not just the same
+category), and exits 1.
+
+Coverage and depth:
+```sh
+fz fuzz --runs 16 --require milestone:review,invariant:totals-add-up>=5   # fail if green but never got there
+fz fuzz --runs 32 --shard 2/4 --coverage-out .fz/cov-2.json               # CI matrix; then:
+fz coverage .fz/cov-*.json --require milestone:confirmed                  # merged, judged as a whole
+fz fuzz --guided 0.8                 # 80% of seeds start from a corpus prefix that reached something new
+```
+The corpus (`.fz/corpus/`) collects action prefixes that first reached a new route, UI state (which controls and
+dialogs exist, not typed text) or milestone. It is frozen per run, so a fixed seed is still deterministic against a
+given corpus; `--no-corpus` ignores it. `--browser firefox,webkit` (or `all`) adds engines; `--junit out.xml` for CI.
 
 ## Writing a repro
 A failing `fz fuzz` writes one. To hand-write one from exploration:
@@ -124,8 +174,17 @@ A failing `fz fuzz` writes one. To hand-write one from exploration:
 2. Teleports first (`fz reset`, `fz seed`, `fz login`, `fz open-doc <id>`), then the actions, then an `fz expect`
    that states the correct outcome, so the repro fails on its own. Attach `fz screenshot`.
 
-A repro dir holds the full and shrunk logs (`.sh`/`.json`), `invariant.txt`, screenshots, state before/after and errors.
-`fz replay <dir>` re-runs it: `REPRODUCED` (exit 1), or `NOT REPRODUCED` (exit 0) once fixed.
+A repro dir holds the full and shrunk logs (`.sh`/`.json`), `invariant.txt` (with the bug key), screenshots,
+state before/after and errors. `fz replay <dir>` re-runs it: `REPRODUCED` (exit 1), `DIFFERENT FAILURE` (a different
+bug, exit 1), or `NOT REPRODUCED` (exit 0) once fixed. `--shots` adds a screenshot per step.
+`fz export <dir> [--out e2e/x.spec.ts]` writes it as a `@playwright/test` spec: native locators and `expect` for the
+UI steps, `fzFixture` (from `fz/playwright`) for teleports and fz's oracle as the final assertion, so the finding
+becomes a permanent regression test in your existing suite. To run it on fz's bundled Chromium (no download):
+```js
+// playwright.config.mjs
+import { bundledChromium } from 'fz/playwright';
+export default defineConfig({ use: { launchOptions: { executablePath: await bundledChromium(), args: ['--disable-dev-shm-usage'] } } });
+```
 
 ## Attaching to a PR
 `repro/` is gitignored, so copy the PNG you need (or upload it in the GitHub UI):

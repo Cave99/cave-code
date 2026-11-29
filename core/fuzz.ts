@@ -9,8 +9,41 @@ import { argvOf, resolveViewport, type Cfg, type Session } from './session.ts';
 import { displayLine } from './shell.ts';
 import { drainPerf, heapMB, overBudget } from './perf.ts';
 import { clockJump } from './quiesce.ts';
+import { Trace, type Coverage } from './coverage.ts';
+import { checkInvariants, features, normalizeRoute, reachedMilestones } from './state.ts';
 
-export interface Failure { invariant: string; message: string; step: number }
+export interface Failure {
+  invariant: string;
+  message: string;
+  step: number;
+  /** What failed, when it has a name: the failing expect/check line, or the state invariant. */
+  subject?: string;
+  /** Bug identity (see failureKey): shrink and replay keep THIS bug, not just its category. */
+  key?: string;
+}
+
+const norm = (s: string) => s.replace(/\d+(?:\.\d+)?/g, '#').replace(/\s+/g, ' ').trim();
+const WHEN = / \((?:late \(after the last step\)|late|before reload|after reload|during undo\/redo|while the other user acted)\)$/;
+
+/**
+ * Every identity a failure can claim. Numbers are normalized away (a 708px vs 712px overflow is
+ * the same bug); multi-issue messages (layout, errors) yield one key per issue, so a shrunk
+ * candidate that still shows the original first issue counts as the same bug.
+ */
+export function failureKeys(f: Pick<Failure, 'invariant' | 'message' | 'subject'>): string[] {
+  const m = f.message.replace(/^\[user [ab]\] /, '').replace(WHEN, '');
+  if (f.subject) return [`${f.invariant}|${norm(f.subject)}`];
+  switch (f.invariant) {
+    case 'round-trip': case 'undo-all': case 'redo-all': case 'collab-converge': case 'lost-update':
+      return [`${f.invariant}|${norm(/(\$[^\s:]*)/.exec(m)?.[1] ?? '')}`];
+    case 'layout': case 'editor-check': case 'no-errors': case 'overlay-hygiene': case 'xss':
+      return m.split('; ').map((part) => `${f.invariant}|${norm(part.replace(/ @ .*$/, '')).slice(0, 160)}`);
+    default: return [f.invariant];
+  }
+}
+export const failureKey = (f: Pick<Failure, 'invariant' | 'message' | 'subject'>) => failureKeys(f)[0];
+/** Is `f` the bug identified by `key`? Repros from before keys existed carry only the invariant. */
+export const sameBug = (key: string, f: Failure | undefined) => !!f && (key.includes('|') ? failureKeys(f).includes(key) : f.invariant === key);
 export interface RunOutcome {
   setup: string[][];
   actions: string[][];
@@ -21,6 +54,10 @@ export interface RunOutcome {
   errors?: PageError[];
   screenshot?: Buffer;
   ms: number;
+  /** What this run actually exercised. */
+  coverage?: Coverage;
+  /** Coverage feature -> action index where it first appeared (corpus prefixes). */
+  features?: [string, number][];
 }
 
 const KEYS = ['Enter', 'Backspace', 'Delete', 'Tab', 'Shift+Tab', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'Mod+B', 'Mod+I', 'Shift+Enter', 'Escape', 'ArrowDown*3', 'Backspace*4'];
@@ -50,12 +87,16 @@ export const joinArgv = (doc: string) => [['login'], ['open-doc', doc]];
 
 export interface RunOpts {
   doc: string;
+  /** Replayed before `actions`/`gen` (a corpus entry that reached an interesting state). */
+  prefix?: string[][];
   actions?: string[][];
   gen?: { rng: Rng; steps: number };
   strict?: boolean;
   viewport?: string;
   /** Override fuzz.navigation; outcome checks are scripts and always 'follow'. */
   navigation?: 'return' | 'follow';
+  /** Called after every executed step (replay --shots uses it for per-step screenshots). */
+  onStep?: (n: number, argv: string[], page: import('playwright').Page) => Promise<void>;
 }
 /** Anything that can execute a run: a single-session Runner or a CollabRunner. */
 export interface RunLike { run(opts: RunOpts): Promise<RunOutcome> }
@@ -94,6 +135,9 @@ export class Runner {
   navigation: 'return' | 'follow' = 'return';
   /** URL of the document under test, captured after setup. */
   docURL = '';
+  trace = new Trace();
+  /** inspect() output of the current state, captured by observe(), consumed by next(). */
+  private cached: Item[] | null = null;
   constructor(s: Session) { this.s = s; this.cfg = s.cfg; }
 
   /** False on pages without the editor (navigation: 'follow'): editor invariants pause there. */
@@ -110,6 +154,7 @@ export class Runner {
   async fields(): Promise<Record<string, string | null>> {
     const out: Record<string, string | null> = {};
     for (const t of this.cfg.fuzz.persist) {
+      if (typeof t !== 'string') { out[t.name] = await t.get(this.s.page).catch(() => null); continue; }
       const d = parseTarget(t);
       const loc = d ? locate(this.s.page, d) : null;
       out[t] = loc && (await loc.count().catch(() => 0))
@@ -132,6 +177,8 @@ export class Runner {
   async setup(doc: string, join = false): Promise<string[][]> {
     await this.s.newContext();
     this.doc = doc;
+    this.trace = new Trace();
+    this.cached = null;
     const steps = join ? joinArgv(doc) : setupArgv(doc);
     for (const a of steps) {
       const r = await this.s.run(a);
@@ -153,9 +200,11 @@ export class Runner {
     const f = this.cfg.fuzz;
     const fuzzMacros = Object.entries(this.cfg.macros).filter(([, m]) => m.fuzz && !(m.args ?? []).length).map(([n]) => n);
     const weights = { ...f.weights, ...(fuzzMacros.length ? {} : { macro: 0 }) };
-    const avoid = avoidMatcher(f.avoid);
+    // `stay` targets leave the page under test: off-limits unless following navigation.
+    const avoid = avoidMatcher([...f.avoid, ...(this.navigation === 'return' ? f.stay : [])]);
     const extra = new Set(f.extraClickRoles);
-    const all = await inspect(this.s.page, { roles: new Set([...extra, ...f.overlayRoles]) });
+    const all = this.cached ?? (await this.look());
+    this.cached = null;
     const overlayOpen = all.some((i) => f.overlayRoles.includes(i.role));
     // Overlay open: exercise dismissal often, since that is what the hygiene invariant checks.
     // The rng draw happens unconditionally so the stream stays aligned across runs.
@@ -180,11 +229,17 @@ export class Runner {
         return hs.length ? ['hover', pickStable(rng, hs, (i) => i.target).target] : ['press', 'Tab'];
       }
       case 'type': {
-        // Form fields (not the editor) also get hostile input: injection, bidi, numbers, long text.
-        const fields = items.filter((i) => ['textbox', 'searchbox', 'combobox', 'spinbutton'].includes(i.role));
-        if (fields.length && rng.chance(0.3)) {
+        // Form fields (not the editor) get what users type: replacements, plausible numbers,
+        // submits with Enter; and hostile input: injection, bidi, numeric edges, long text.
+        // Without an editor, typing into "whatever has focus" is wasted: always pick a field.
+        const fields = items.filter((i) => !i.inEditor && ['textbox', 'searchbox', 'combobox', 'spinbutton'].includes(i.role));
+        if (fields.length && (!this.ed() || rng.chance(0.3))) {
           const f = pickStable(rng, fields, (i) => i.target);
-          return argvOf('type', [f.target, rng.chance(0.5) ? rng.pick(BAD_INPUTS) : genText(rng)]);
+          const text = f.role === 'spinbutton'
+            ? (rng.chance(0.6) ? String(1 + rng.int(9)) : rng.pick(BAD_INPUTS))
+            : rng.chance(0.5) ? rng.pick(BAD_INPUTS) : genText(rng);
+          const flags = [...(rng.chance(0.5) ? ['--replace'] : []), ...(rng.chance(0.3) ? ['--submit'] : [])];
+          return argvOf('type', [f.target, text], flags);
         }
         return argvOf('type', [genText(rng)]);
       }
@@ -201,6 +256,33 @@ export class Runner {
     return ['press', 'Tab'];
   }
 
+  private look() {
+    const f = this.cfg.fuzz;
+    return inspect(this.s.page, { roles: new Set([...f.extraClickRoles, ...f.overlayRoles]) });
+  }
+
+  /**
+   * Observe the state after a step: route, UI signature and milestones (coverage + corpus), then
+   * every state invariant that applies here. The inspect result is reused by next().
+   */
+  async observe(at: number): Promise<Failure | null> {
+    const page = this.s.page;
+    const items = await this.look();
+    this.cached = items;
+    const t = this.trace;
+    const route = normalizeRoute(page.url());
+    t.routes[route] = (t.routes[route] ?? 0) + 1;
+    for (const ft of features(page.url(), items)) t.see(ft, at);
+    for (const m of await reachedMilestones(page, this.cfg.milestones)) { t.milestones.add(m); t.see(`ms:${m}`, at); }
+    const inv = await checkInvariants(page, this.cfg.invariants);
+    for (const n of inv.evaluated) t.inv(`state:${n}`, inv.failure?.name === n);
+    if (inv.failure) {
+      this.cached = null;
+      return { invariant: 'state', subject: inv.failure.name, message: `${inv.failure.name}: ${inv.failure.message}`, step: 0 };
+    }
+    return null;
+  }
+
   async overlays(): Promise<string[]> {
     const all = await inspect(this.s.page, { all: true, testids: false });
     return all.filter((i) => this.cfg.fuzz.overlayRoles.includes(i.role)).map((i) => `${i.role}${i.name ? ` "${i.name}"` : ''}`);
@@ -208,17 +290,25 @@ export class Runner {
 
   /** Invariants after every step. */
   async stepChecks(argv: string[], before: string[]): Promise<Failure | null> {
+    this.cached = null;
+    const t = this.trace;
+    // The XSS canary first: injected markup usually also causes errors (an <img src=x> 404),
+    // and "user input executed as script" is the diagnosis worth reporting.
+    t.inv('xss');
+    const x = await this.xss();
+    if (x) { this.s.errors.drain(); return x; }
+    t.inv('no-errors');
     const es = this.s.errors.drain();
     if (es.length) return { invariant: 'no-errors', message: es.map((e) => `${e.kind}: ${e.message}`).join('; '), step: 0 };
     // Any main-frame navigation (even a same-URL reload) starts a new undo segment.
     if (this.s.navigations !== this.navSeen) await this.afterNavigation();
-    const x = await this.xss();
-    if (x) return x;
     const ed = this.ed();
     if (ed) {
+      t.inv('editor-check');
       const v = await ed.validate(this.s.page).catch((e) => ({ ok: false, errors: [`validate threw: ${e.message}`] }));
       if (!v.ok) return { invariant: 'editor-check', message: v.errors.join('; '), step: 0 };
     }
+    if (this.cfg.layout.checks.length) t.inv('layout');
     const layout = await this.s.layout();
     if (layout.length) return { invariant: 'layout', message: layout.join('; '), step: 0 };
     if (hasPerf(this.cfg)) {
@@ -226,6 +316,7 @@ export class Runner {
       if (over) return { ...over, step: 0 };
     }
     if (isDismiss(argv) && before.length) {
+      t.inv('overlay-hygiene');
       // Stacked overlays may need one dismissal each; then nothing may remain.
       for (let i = 1; i < before.length; i++) await this.s.run(argv, { log: false });
       const left = await this.overlays();
@@ -338,6 +429,7 @@ export class Runner {
 
   async undoRedo(): Promise<Failure | null> {
     if (!this.ed()) return null;
+    this.trace.inv('undo-all');
     try {
       return await this.undoRedoInner();
     } catch (e) {
@@ -389,6 +481,8 @@ export class Runner {
     this.baseline = (after as { editor: JSONValue }).editor;
     this.segSnap = after;
     this.navSeen = this.s.navigations;
+    this.cached = null;
+    this.trace.inv('round-trip', !eq(before, after));
     if (!eq(before, after)) return { invariant: 'round-trip', message: `state changed across save+reload: ${diff(before, after)}`, step: 0 };
     return null;
   }
@@ -404,10 +498,18 @@ export class Runner {
     if (opts.viewport) this.s.viewport = resolveViewport(this.cfg, opts.viewport);
     const setup = await this.setup(opts.doc);
     const out: RunOutcome = { setup, actions: [], skipped: [], ms: 0 };
-    const total = opts.gen ? opts.gen.steps : opts.actions!.length;
+    const prefix = opts.prefix ?? [];
+    const total = prefix.length + (opts.gen ? opts.gen.steps : opts.actions!.length);
+    const config = `${this.s.viewport.name === 'default' ? 'desktop' : this.s.viewport.name}/${this.s.browser.browserType().name()}`;
+    const finish = () => {
+      out.ms = Date.now() - t0;
+      out.coverage = this.trace.toCoverage(out.actions.length, config);
+      out.features = [...this.trace.firstSeen];
+      return out;
+    };
     const every = this.cfg.fuzz.roundTripEvery;
     const fail = async (f: Failure, before: JSONValue) => {
-      out.failure = f;
+      out.failure = { ...f, key: failureKey(f) };
       out.stateBefore = before;
       out.stateAfter = this.ed() ? await this.ed()!.getState(this.s.page).catch(() => null) : null;
       out.errors = this.s.errors.drain();
@@ -417,19 +519,23 @@ export class Runner {
     const initial = await this.s.layout();
     if (initial.length) {
       await fail({ invariant: 'layout', message: `${initial.join('; ')} (present on load, before any action)`, step: 0 }, null);
-      out.ms = Date.now() - t0;
-      return out;
+      return finish();
     }
+    const first = await this.observe(0);
+    if (first) { await fail(first, null); return finish(); }
     for (let i = 0; i < total; i++) {
-      const argv = opts.gen ? await this.next(opts.gen.rng) : opts.actions![i];
+      const argv = i < prefix.length ? prefix[i] : opts.gen ? await this.next(opts.gen.rng) : opts.actions![i - prefix.length];
+      const check = this.cfg.checks[argv[0]] ? argv[0] : null;
       const before = this.ed() ? await this.ed()!.getState(this.s.page).catch(() => null) : null;
       const overlaysBefore = isDismiss(argv) ? await this.overlays() : [];
       const logLen = this.s.log.length;
       const r = await this.s.run(argv, { timeout: this.cfg.fuzz.actionTimeout });
       if (!r.ok && r.assertion) {
         // A failed `expect` (directly, or inside a check/macro): the app produced the wrong outcome.
+        if (check) this.trace.check(check, false);
         out.actions.push(...this.s.log.slice(logLen), r.failedArgv ?? argv);
-        await fail({ invariant: 'outcome', message: `${displayLine(r.failedArgv ?? argv)}: ${r.errors?.[0] ?? r.text}`, step: out.actions.length }, before);
+        const subject = displayLine(r.failedArgv ?? argv);
+        await fail({ invariant: 'outcome', subject, message: `${subject}: ${r.errors?.[0] ?? r.text}`, step: out.actions.length }, before);
         break;
       }
       if (!r.ok) {
@@ -437,16 +543,24 @@ export class Runner {
         // timeouts (covered, never stable) become failures in strict mode.
         if (strict && /Timeout \d+ms exceeded/.test(r.text)) {
           out.actions.push(argv); // the repro must replay the action that could not be performed
-          await fail({ invariant: 'actionability', message: `${displayLine(argv)}: ${r.text.replace(/^error: /, '')}`, step: out.actions.length }, before);
+          await fail({ invariant: 'actionability', subject: displayLine(argv), message: `${displayLine(argv)}: ${r.text.replace(/^error: /, '')}`, step: out.actions.length }, before);
           break;
         }
+        if (check) this.trace.check(check, false);
+        this.trace.skip(r.text);
         out.skipped.push({ step: i + 1, argv, reason: r.text });
         this.s.errors.drain();
         continue;
       }
       out.actions.push(...this.s.log.slice(logLen));
+      if (check) {
+        this.trace.check(check, true);
+        const ms = this.cfg.checks[check].milestone;
+        if (ms) { this.trace.milestones.add(ms); this.trace.see(`ms:${ms}`, out.actions.length); }
+      }
       await this.tickClock();
-      const f = await this.stepChecks(argv, overlaysBefore);
+      if (opts.onStep) await opts.onStep(out.actions.length, argv, this.s.page);
+      const f = (await this.stepChecks(argv, overlaysBefore)) ?? (await this.observe(out.actions.length));
       if (f) { await fail({ ...f, step: out.actions.length }, before); break; }
       if (every && (i + 1) % every === 0 && i + 1 < total) {
         const rt = await this.roundTrip();
@@ -459,8 +573,7 @@ export class Runner {
       const f = this.errorCheck('late (after the last step)') ?? (await this.undoRedo()) ?? (await this.roundTrip());
       if (f) await fail({ ...f, step: out.actions.length }, before);
     }
-    out.ms = Date.now() - t0;
-    return out;
+    return finish();
   }
 }
 
@@ -527,8 +640,8 @@ export async function ddmin<T>(items: T[], fails: (cand: T[]) => Promise<boolean
   return cur;
 }
 
-/** Shrink a failing action log with a pool of runners (one per worker); keeps the same failing invariant. */
-export async function shrink(runners: RunLike[], doc: string, actions: string[][], invariant: string, budget: { maxRuns: number; maxSeconds: number }, onProgress?: (n: number, len: number) => void, strict?: boolean, viewport?: string, navigation?: 'return' | 'follow') {
+/** Shrink a failing action log with a pool of runners (one per worker); keeps the same bug (failureKey). */
+export async function shrink(runners: RunLike[], doc: string, actions: string[][], key: string, budget: { maxRuns: number; maxSeconds: number }, onProgress?: (n: number, len: number) => void, strict?: boolean, viewport?: string, navigation?: 'return' | 'follow') {
   const deadline = Date.now() + budget.maxSeconds * 1000;
   let runs = 0;
   let last: { len: number; o: RunOutcome } | null = null;
@@ -543,7 +656,7 @@ export async function shrink(runners: RunLike[], doc: string, actions: string[][
     try {
       const o = await r.run({ doc, actions: cand, strict, viewport, navigation });
       onProgress?.(runs, cand.length);
-      const ok = o.failure?.invariant === invariant;
+      const ok = sameBug(key, o.failure);
       if (ok && (!last || cand.length <= last.len)) last = { len: cand.length, o };
       return ok;
     } finally { release(r); }
