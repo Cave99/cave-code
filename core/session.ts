@@ -497,7 +497,13 @@ export class Session {
         // --replace: select what is there first (how users change a quantity or a name);
         // --submit: Enter afterwards (how users submit a one-field form).
         if (v.replace) await page.keyboard.press('ControlOrMeta+A');
-        await page.keyboard.type(text);
+        // A newline is an Enter that may submit and navigate: let that settle before typing on,
+        // as a user's later keystrokes would land on the new page.
+        const parts = text.split('\n');
+        for (let i = 0; i < parts.length; i++) {
+          if (i) { await page.keyboard.press('Enter'); await this.quiet(); }
+          if (parts[i]) await page.keyboard.type(parts[i]);
+        }
         if (v.submit) await page.keyboard.press('Enter');
         await this.quiet();
         this.record(argvOf('type', [...tgt, text], [...(v.replace ? ['--replace'] : []), ...(v.submit ? ['--submit'] : [])]), o);

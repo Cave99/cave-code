@@ -1,320 +1,448 @@
 {
-  "generatedAt": "2026-11-29T20:50:12.150Z",
-  "runs": 8,
+  "generatedAt": "2026-11-29T21:58:25.740Z",
+  "blocks": 3,
   "steps": 30,
+  "matchedBudget": 8,
+  "longBudget": 45,
+  "workers": 4,
+  "corpusSize": 12,
+  "warmSecs": 67.966,
   "rows": [
     {
       "bug": "clean",
       "description": "no planted defect (false-positive control)",
+      "happy": {
+        "caught": false,
+        "falsePositive": false,
+        "secs": 1.084
+      },
+      "param": {
+        "caught": false,
+        "falsePositive": false,
+        "failures": 0,
+        "first": null,
+        "secs": 8.411
+      },
       "checks": {
-        "ok": true,
+        "caught": false,
+        "falsePositive": false,
         "failed": [],
-        "secs": 3.931
+        "secs": 4.164
       },
-      "fuzz": {
-        "ok": true,
-        "invariant": null,
-        "message": null,
-        "seed": null,
-        "viewport": null,
-        "confirmed": null,
-        "shrunk": null,
-        "secs": 38.946
-      },
-      "guided": {
-        "ok": true,
-        "invariant": null,
-        "message": null,
-        "seed": null,
-        "viewport": null,
-        "confirmed": null,
-        "secs": 44.454
-      },
-      "fzCaught": null,
-      "fzGuidedCaught": null,
-      "fzFalsePositive": false,
-      "baseline": {
-        "ok": true,
-        "out": "ok happy path",
-        "secs": 1.143
+      "arms": {
+        "matched": {
+          "blocksCaught": 0,
+          "blocks": 3,
+          "falsePositive": false,
+          "found": [],
+          "secs": 10.229666666666667
+        },
+        "matched+corpus": {
+          "blocksCaught": 0,
+          "blocks": 3,
+          "falsePositive": false,
+          "found": [],
+          "secs": 11.951666666666666
+        },
+        "long": {
+          "blocksCaught": 0,
+          "blocks": 3,
+          "falsePositive": false,
+          "found": [],
+          "secs": 51.38666666666666
+        },
+        "long+corpus": {
+          "blocksCaught": 0,
+          "blocks": 3,
+          "falsePositive": false,
+          "found": [],
+          "secs": 50.79666666666666
+        }
       }
     },
     {
       "bug": "discount",
       "description": "pricing: SAVE20 takes $10 off the total instead of 20% (the discount line still says 20%)",
+      "happy": {
+        "caught": false,
+        "falsePositive": false,
+        "secs": 1.055
+      },
+      "param": {
+        "caught": true,
+        "falsePositive": false,
+        "failures": 12,
+        "first": "basket0+SAVE20+edit@desktop: cart after quantity edit: Total $90.00, expected $80.00",
+        "secs": 6.601
+      },
       "checks": {
-        "ok": false,
+        "caught": true,
+        "falsePositive": false,
         "failed": [
           "checkout-total",
           "checkout-total@mobile"
         ],
-        "secs": 4.08
+        "secs": 4.86
       },
-      "fuzz": {
-        "ok": false,
-        "invariant": "state",
-        "message": "totals-add-up: total 44000 != subtotal 45000 - discount 9000 (cents)",
-        "seed": 3,
-        "viewport": "desktop",
-        "confirmed": {
-          "reproduced": 2,
-          "of": 2
+      "arms": {
+        "matched": {
+          "blocksCaught": 2,
+          "blocks": 3,
+          "falsePositive": false,
+          "found": [
+            "state"
+          ],
+          "secs": 13.132666666666665
         },
-        "shrunk": 3,
-        "secs": 49.191
-      },
-      "guided": {
-        "ok": false,
-        "invariant": "state",
-        "message": "totals-add-up: total 89000 != subtotal 90000 - discount 18000 (cents)",
-        "seed": 2,
-        "viewport": "desktop",
-        "confirmed": {
-          "reproduced": 2,
-          "of": 2
+        "matched+corpus": {
+          "blocksCaught": 3,
+          "blocks": 3,
+          "falsePositive": false,
+          "found": [
+            "state"
+          ],
+          "secs": 14.233666666666666
         },
-        "secs": 102.706
-      },
-      "fzCaught": true,
-      "fzGuidedCaught": true,
-      "fzFalsePositive": false,
-      "baseline": {
-        "ok": true,
-        "out": "ok happy path",
-        "secs": 1.155
+        "long": {
+          "blocksCaught": 3,
+          "blocks": 3,
+          "falsePositive": false,
+          "found": [
+            "state"
+          ],
+          "secs": 15.668333333333331
+        },
+        "long+corpus": {
+          "blocksCaught": 3,
+          "blocks": 3,
+          "falsePositive": false,
+          "found": [
+            "state"
+          ],
+          "secs": 14.475666666666667
+        }
       }
     },
     {
       "bug": "overflow",
       "description": "layout: the cart table has min-width 700px, so it overflows a phone screen",
+      "happy": {
+        "caught": false,
+        "falsePositive": false,
+        "secs": 1.186
+      },
+      "param": {
+        "caught": false,
+        "falsePositive": false,
+        "failures": 0,
+        "first": null,
+        "secs": 7.916
+      },
       "checks": {
-        "ok": false,
+        "caught": true,
+        "falsePositive": false,
         "failed": [
           "quantity-persists@mobile"
         ],
-        "secs": 3.746
+        "secs": 3.873
       },
-      "fuzz": {
-        "ok": false,
-        "invariant": "layout",
-        "message": "overflow: page is 716px wide in a 375px viewport (e.g. table \"Cart\")",
-        "seed": 1,
-        "viewport": "mobile",
-        "confirmed": {
-          "reproduced": 2,
-          "of": 2
+      "arms": {
+        "matched": {
+          "blocksCaught": 3,
+          "blocks": 3,
+          "falsePositive": false,
+          "found": [
+            "layout"
+          ],
+          "secs": 9.367666666666667
         },
-        "shrunk": 1,
-        "secs": 11.866
-      },
-      "guided": {
-        "ok": false,
-        "invariant": "layout",
-        "message": "overflow: page is 716px wide in a 375px viewport (e.g. table \"Cart\")",
-        "seed": 1,
-        "viewport": "mobile",
-        "confirmed": {
-          "reproduced": 2,
-          "of": 2
+        "matched+corpus": {
+          "blocksCaught": 3,
+          "blocks": 3,
+          "falsePositive": false,
+          "found": [
+            "layout"
+          ],
+          "secs": 8.863999999999999
         },
-        "secs": 14.712
-      },
-      "fzCaught": true,
-      "fzGuidedCaught": true,
-      "fzFalsePositive": false,
-      "baseline": {
-        "ok": true,
-        "out": "ok happy path",
-        "secs": 1.204
+        "long": {
+          "blocksCaught": 3,
+          "blocks": 3,
+          "falsePositive": false,
+          "found": [
+            "layout"
+          ],
+          "secs": 9.495333333333335
+        },
+        "long+corpus": {
+          "blocksCaught": 3,
+          "blocks": 3,
+          "falsePositive": false,
+          "found": [
+            "layout"
+          ],
+          "secs": 8.939
+        }
       }
     },
     {
       "bug": "persist",
       "description": "persistence: quantity changes show \"Saved\" but the server keeps the old quantity",
+      "happy": {
+        "caught": false,
+        "falsePositive": false,
+        "secs": 1.055
+      },
+      "param": {
+        "caught": true,
+        "falsePositive": false,
+        "failures": 16,
+        "first": "basket0+edit@desktop: quantity after reload 1, expected 2",
+        "secs": 6.762
+      },
       "checks": {
-        "ok": false,
+        "caught": true,
+        "falsePositive": false,
         "failed": [
           "quantity-persists",
           "quantity-persists@mobile"
         ],
-        "secs": 4.573
+        "secs": 4.496
       },
-      "fuzz": {
-        "ok": false,
-        "invariant": "round-trip",
-        "message": "state changed across save+reload: $.fields.spinbutton \"Quantity for Gadget\": \"15\" -> \"1\"",
-        "seed": 3,
-        "viewport": "desktop",
-        "confirmed": {
-          "reproduced": 2,
-          "of": 2
+      "arms": {
+        "matched": {
+          "blocksCaught": 0,
+          "blocks": 3,
+          "falsePositive": false,
+          "found": [],
+          "secs": 12.019666666666666
         },
-        "shrunk": 2,
-        "secs": 35.224
-      },
-      "guided": {
-        "ok": false,
-        "invariant": "round-trip",
-        "message": "state changed across save+reload: $.fields.spinbutton \"Quantity for Gadget\": \"4\" -> \"2\"",
-        "seed": 7,
-        "viewport": "desktop",
-        "confirmed": {
-          "reproduced": 2,
-          "of": 2
+        "matched+corpus": {
+          "blocksCaught": 1,
+          "blocks": 3,
+          "falsePositive": false,
+          "found": [
+            "round-trip"
+          ],
+          "secs": 14.939
         },
-        "secs": 100.964
-      },
-      "fzCaught": true,
-      "fzGuidedCaught": true,
-      "fzFalsePositive": false,
-      "baseline": {
-        "ok": true,
-        "out": "ok happy path",
-        "secs": 1.067
+        "long": {
+          "blocksCaught": 3,
+          "blocks": 3,
+          "falsePositive": false,
+          "found": [
+            "round-trip"
+          ],
+          "secs": 27.120666666666665
+        },
+        "long+corpus": {
+          "blocksCaught": 3,
+          "blocks": 3,
+          "falsePositive": false,
+          "found": [
+            "round-trip"
+          ],
+          "secs": 35.19466666666667
+        }
       }
     },
     {
       "bug": "multistep",
       "description": "multi-step: changing a quantity after applying a coupon silently drops the discount",
+      "happy": {
+        "caught": false,
+        "falsePositive": false,
+        "secs": 1.037
+      },
+      "param": {
+        "caught": true,
+        "falsePositive": false,
+        "failures": 8,
+        "first": "basket0+SAVE20+edit@desktop: cart after quantity edit: Discount $0.00, expected $20.00",
+        "secs": 7.411
+      },
       "checks": {
-        "ok": true,
+        "caught": false,
+        "falsePositive": false,
         "failed": [],
-        "secs": 3.635
+        "secs": 3.874
       },
-      "fuzz": {
-        "ok": true,
-        "invariant": null,
-        "message": null,
-        "seed": null,
-        "viewport": null,
-        "confirmed": null,
-        "shrunk": null,
-        "secs": 34.619
-      },
-      "guided": {
-        "ok": false,
-        "invariant": "state",
-        "message": "coupon-is-20-percent: discount 0 != 20% of subtotal 105000 (cents) while SAVE20 is applied",
-        "seed": 2,
-        "viewport": "desktop",
-        "confirmed": {
-          "reproduced": 2,
-          "of": 2
+      "arms": {
+        "matched": {
+          "blocksCaught": 1,
+          "blocks": 3,
+          "falsePositive": false,
+          "found": [
+            "state"
+          ],
+          "secs": 11.697000000000001
         },
-        "secs": 206.105
-      },
-      "fzCaught": false,
-      "fzGuidedCaught": true,
-      "fzFalsePositive": false,
-      "baseline": {
-        "ok": true,
-        "out": "ok happy path",
-        "secs": 1.08
+        "matched+corpus": {
+          "blocksCaught": 1,
+          "blocks": 3,
+          "falsePositive": false,
+          "found": [
+            "state"
+          ],
+          "secs": 12.448
+        },
+        "long": {
+          "blocksCaught": 3,
+          "blocks": 3,
+          "falsePositive": false,
+          "found": [
+            "state"
+          ],
+          "secs": 29.647000000000002
+        },
+        "long+corpus": {
+          "blocksCaught": 3,
+          "blocks": 3,
+          "falsePositive": false,
+          "found": [
+            "state"
+          ],
+          "secs": 31.208
+        }
       }
     },
     {
       "bug": "crash",
       "description": "crash: removing the last item in the cart throws a TypeError in the page",
+      "happy": {
+        "caught": false,
+        "falsePositive": false,
+        "secs": 1.056
+      },
+      "param": {
+        "caught": true,
+        "falsePositive": false,
+        "failures": 11,
+        "first": "basket0+edit@desktop: page errors: Cannot read properties of null (reading 'querySelector')",
+        "secs": 7.764
+      },
       "checks": {
-        "ok": true,
+        "caught": false,
+        "falsePositive": false,
         "failed": [],
-        "secs": 3.47
+        "secs": 3.977
       },
-      "fuzz": {
-        "ok": false,
-        "invariant": "no-errors",
-        "message": "pageerror: TypeError: Cannot read properties of null (reading 'querySelector')",
-        "seed": 1,
-        "viewport": "desktop",
-        "confirmed": {
-          "reproduced": 2,
-          "of": 2
+      "arms": {
+        "matched": {
+          "blocksCaught": 3,
+          "blocks": 3,
+          "falsePositive": false,
+          "found": [
+            "no-errors"
+          ],
+          "secs": 12.644999999999998
         },
-        "shrunk": 2,
-        "secs": 37.038
-      },
-      "guided": {
-        "ok": false,
-        "invariant": "no-errors",
-        "message": "pageerror: TypeError: Cannot read properties of null (reading 'querySelector')",
-        "seed": 1,
-        "viewport": "desktop",
-        "confirmed": {
-          "reproduced": 2,
-          "of": 2
+        "matched+corpus": {
+          "blocksCaught": 2,
+          "blocks": 3,
+          "falsePositive": false,
+          "found": [
+            "no-errors"
+          ],
+          "secs": 11.845333333333334
         },
-        "secs": 43.113
-      },
-      "fzCaught": true,
-      "fzGuidedCaught": true,
-      "fzFalsePositive": false,
-      "baseline": {
-        "ok": true,
-        "out": "ok happy path",
-        "secs": 1.23
+        "long": {
+          "blocksCaught": 3,
+          "blocks": 3,
+          "falsePositive": false,
+          "found": [
+            "no-errors"
+          ],
+          "secs": 12.432666666666668
+        },
+        "long+corpus": {
+          "blocksCaught": 3,
+          "blocks": 3,
+          "falsePositive": false,
+          "found": [
+            "no-errors"
+          ],
+          "secs": 16.644000000000002
+        }
       }
     },
     {
       "bug": "escape",
       "description": "injection: the gift message on the review page is rendered as HTML",
+      "happy": {
+        "caught": false,
+        "falsePositive": false,
+        "secs": 1.086
+      },
+      "param": {
+        "caught": false,
+        "falsePositive": false,
+        "failures": 0,
+        "first": null,
+        "secs": 8.401
+      },
       "checks": {
-        "ok": true,
+        "caught": false,
+        "falsePositive": false,
         "failed": [],
-        "secs": 4.009
+        "secs": 3.981
       },
-      "fuzz": {
-        "ok": true,
-        "invariant": null,
-        "message": null,
-        "seed": null,
-        "viewport": null,
-        "confirmed": null,
-        "shrunk": null,
-        "secs": 37.296
-      },
-      "guided": {
-        "ok": true,
-        "invariant": null,
-        "message": null,
-        "seed": null,
-        "viewport": null,
-        "confirmed": null,
-        "secs": 42.788
-      },
-      "fzCaught": false,
-      "fzGuidedCaught": false,
-      "fzFalsePositive": false,
-      "baseline": {
-        "ok": true,
-        "out": "ok happy path",
-        "secs": 1.137
+      "arms": {
+        "matched": {
+          "blocksCaught": 0,
+          "blocks": 3,
+          "falsePositive": false,
+          "found": [],
+          "secs": 10.093333333333332
+        },
+        "matched+corpus": {
+          "blocksCaught": 0,
+          "blocks": 3,
+          "falsePositive": false,
+          "found": [],
+          "secs": 9.907333333333334
+        },
+        "long": {
+          "blocksCaught": 0,
+          "blocks": 3,
+          "falsePositive": false,
+          "found": [],
+          "secs": 52.635333333333335
+        },
+        "long+corpus": {
+          "blocksCaught": 0,
+          "blocks": 3,
+          "falsePositive": false,
+          "found": [],
+          "secs": 52.596000000000004
+        }
       }
     }
   ],
   "observation": [
     {
       "state": "products",
-      "ariaSnapshot": 760,
-      "fzInspect": 204,
+      "ariaSnapshot": 860,
+      "fzInspect": 231,
       "fzDiff": null
     },
     {
       "state": "cart, 1 item",
       "ariaSnapshot": 1572,
-      "fzInspect": 249,
-      "fzDiff": 593
+      "fzInspect": 332,
+      "fzDiff": 575
     },
     {
       "state": "cart, coupon applied",
       "ariaSnapshot": 1631,
-      "fzInspect": 259,
+      "fzInspect": 378,
       "fzDiff": 155
     },
     {
       "state": "review",
       "ariaSnapshot": 1155,
-      "fzInspect": 205,
-      "fzDiff": 608
+      "fzInspect": 324,
+      "fzDiff": 567
     }
   ]
 }

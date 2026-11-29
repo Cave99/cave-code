@@ -280,7 +280,7 @@ async function fuzz(cfg: Cfg, args: string[]): Promise<Result> {
     ? `; corpus +${added} -> ${[...corpora.values()].reduce((a, c) => a + c.entries.length, 0)}${pruned ? `, ${pruned} stale pruned` : ''}${replayed ? `; ${replayed} runs replayed a prefix (${replayed - staleRuns} clean, ${staleRuns} with actions that no longer run); time: prefix replay ${(prefixMs / 1000).toFixed(1)}s, exploring ${((totalMs - prefixMs) / 1000).toFixed(1)}s` : ''}`
     : '';
   lines.push(formatCoverage(cov, defined(cfg)) + `\n  (${rel(covFile)}${corpusLine})`);
-  if (budgetCut) lines.push(`--budget ${v.budget}: stopped scheduling with ${budgetCut} job${budgetCut > 1 ? 's' : ''} left`);
+  if (budgetCut && firstFail === Infinity) { const left = jobs.length - done.length; lines.push(`--budget ${v.budget}: stopped scheduling with ${left} job${left > 1 ? 's' : ''} left`); }
   if (v.junit) writeJunit(String(v.junit), 'fz fuzz', cases);
   if (failureResult) {
     failureResult.text = lines.join('\n');

@@ -175,7 +175,8 @@ const md = [
   '|---|---:|---:|---:|',
   ...summary.map(([n, c, s]) => `| ${n} | ${c}/${bugs.length} | ${cost(s).toFixed(1)} | ${(c / Math.max(cost(s), 0.01)).toFixed(2)} |`),
   '',
-  '**Reading it.** On this shop a well-written parameterized suite is the cheapest way to catch the pricing, persistence and multi-step defects: it encodes the pricing model directly. fz adds what the suite does not look for (layout at phone width, injected markup executing) without anyone writing a scenario for them, and its invariants catch the pricing defects on paths nobody scripted. The two are complementary; neither result says anything about an app other than this one, which was written by the same author as the tool.',
+  // Interpretation is written by hand after a run: numbers alone don't say what they mean.
+  '**Reading it.** (see the committed RESULTS.md for the interpretation of the last published run)',
   '',
   'Not measured: an independently written app, and model tokens for an agent to go from failure to diagnosis.',
   '',

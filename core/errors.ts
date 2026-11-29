@@ -24,7 +24,12 @@ export class ErrorCollector {
         if (this.exempt(loc.url)) return;
         this.push('console', m.text(), loc.url ? `${loc.url}:${loc.lineNumber}` : undefined);
       });
-      page.on('requestfailed', (r) => { if (!this.exempt(r.url())) this.push('network', `${r.method()} ${r.failure()?.errorText ?? 'failed'}`, r.url()); });
+      page.on('requestfailed', (r) => {
+        // A navigation the browser itself superseded (a second submit, a reload) is cancelled with
+        // ERR_ABORTED: the browser's doing, not the app's. Aborted fetch/XHR still count.
+        if (r.isNavigationRequest() && /ERR_ABORTED/.test(r.failure()?.errorText ?? '')) return;
+        if (!this.exempt(r.url())) this.push('network', `${r.method()} ${r.failure()?.errorText ?? 'failed'}`, r.url());
+      });
       page.on('response', (r) => { if (r.status() >= 400 && !this.exempt(r.url())) this.push('network', `${r.request().method()} ${r.status()}`, r.url()); });
       page.on('websocket', (ws) => {
         ws.on('socketerror', (e) => this.push('websocket', `socketerror: ${e}`, ws.url()));

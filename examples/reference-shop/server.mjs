@@ -46,6 +46,7 @@ const page = (title, body, { tenant } = {}) => `<!doctype html>
   td, th { border-bottom: 1px solid #eee; padding: 6px; text-align: left; }
   input[type=number] { width: 4em; } button { font: inherit; padding: 4px 10px; }
   dl { display: grid; grid-template-columns: auto auto; gap: 4px 16px; justify-content: start; } dd { margin: 0; }
+  p, li, dd { overflow-wrap: anywhere; } /* long unbroken input (gift message) must not widen the page; found by fz */
   .total { font-weight: 700; } [role=alert] { color: #a00; }
 </style></head><body>
 <header><strong>Shop</strong>${tenant ? '<a href="/products">Products</a> <a href="/cart">Cart</a> <form method="post" action="/logout" style="margin-left:auto"><button>Log out</button></form>' : ''}</header>
