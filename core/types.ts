@@ -18,6 +18,11 @@ export interface AdapterCtx {
    * pass it through so parallel agents/workers never share data.
    */
   tenant: string;
+  /**
+   * The profile (user role / account state) this session plays, e.g. 'admin' or
+   * 'returning-customer'. httpApp substitutes it as {profile}; '' when none.
+   */
+  profile: string;
 }
 
 /** Teleports: get the app into a known state cheaply (no UI clicking). */
@@ -83,6 +88,8 @@ export interface Check {
   requires?: string[];
   /** Milestone this check proves was reached (coverage counts it as reached when the check passes). */
   milestone?: string;
+  /** Profile (role/account state) to run as. */
+  profile?: string;
   /**
    * Also run it as a fuzz action, from whatever state the fuzzer has reached. Only for
    * state-independent checks (they set an absolute state, e.g. "set title to X", not
@@ -126,6 +133,19 @@ export interface StateInvariant {
 
 /** A state worth reaching (and reporting): a target that is visible there, and/or a URL regex. */
 export type Milestone = string | { when?: string; route?: string; description?: string };
+
+/**
+ * Who is using the app: a role and/or account state. Profiles are a fuzzing and coverage
+ * dimension (`--profile all`), so "a returning customer reached confirmation on mobile" is
+ * a requirement fz can check. Login sees it as ctx.profile ({profile} in httpApp).
+ */
+export interface Profile {
+  description?: string;
+  /** Start page/doc for this profile (default fuzz.doc). */
+  doc?: string;
+  /** CLI lines run after the standard setup, e.g. ['place-past-order'] to make a returning customer. */
+  setup?: string[];
+}
 
 /** A value that must survive save + reload but is not a plain field (canvas, custom widget). */
 export interface PersistGetter { name: string; get(page: Page): Promise<string | null> }
@@ -195,6 +215,8 @@ export interface FuzzOptions {
   viewports: string[];
   /** Browser engines each fuzz seed runs in (`--browser name|all` overrides). Default ['chromium']. */
   browsers: BrowserName[];
+  /** Profiles each fuzz seed runs as (`--profile name|all` overrides). Default [] = no profile. */
+  profiles: string[];
   /**
    * Coverage-guided generation: probability that a seed starts by replaying a saved corpus
    * prefix (one that reached new routes, UI states or milestones) instead of the start page.
@@ -264,6 +286,14 @@ export interface FuzzConfig {
   milestones: Record<string, Milestone>;
   /** Engine for agent sessions (`fz` daemon). Default chromium (bundled). */
   browser?: BrowserName;
+  /** Roles / account states (see Profile). */
+  profiles: Record<string, Profile>;
+  /**
+   * App state that controls alone don't show (account tier, cart size, pending jobs), as short
+   * strings: they become coverage features (novelty for the corpus) and `state:<s>` requirement
+   * terms. Called after every step; keep it cheap (read the DOM or a test endpoint).
+   */
+  states?: (h: InvariantHelpers) => Promise<string[]> | string[];
   fuzz: FuzzOptions;
   layout: LayoutOptions;
   perf: PerfBudgets;

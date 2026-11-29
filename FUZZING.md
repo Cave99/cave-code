@@ -47,7 +47,8 @@ then changed visible text (prices, totals, status lines, headings), paired by wh
 ~ text "$100.00" -> "$90.00" in main
 + text "SAVE20 applied" in main
 ```
-`inspect --values` lists that text in full (one `· "…"` line each) under the element list.
+Plain `inspect` also lists live values (status, alert, meter...: what the app announces as a result) as
+`= status "Total" "$90.00"` lines; `inspect --values` lists all visible text (one `· "…"` line each).
 - Refs (`e12`) last until the next inspect, or the next `--diff`. Use `inspect --in dialog` to list one container.
 - Every action reports `! N new page errors` the moment something breaks, and `! slow: …` over the perf budget.
 
@@ -160,13 +161,22 @@ category), and exits 1.
 Coverage and depth:
 ```sh
 fz fuzz --runs 16 --require milestone:review,invariant:totals-add-up>=5   # fail if green but never got there
+fz fuzz --runs 8 --profile all --viewport all \
+  --require '[viewport=mobile,profile=returning]milestone:confirmed+invariant:final-total@confirmed'
+                                     # ...in ONE run of that configuration, rule checked ON that page
+fz fuzz --runs 500 --budget 5m       # time box: as many jobs as fit
+fz corpus [--prune]                  # prefixes, milestones they reach, stale ones, where they came from
 fz fuzz --runs 32 --shard 2/4 --coverage-out .fz/cov-2.json               # CI matrix; then:
 fz coverage .fz/cov-*.json --require milestone:confirmed                  # merged, judged as a whole
 fz fuzz --guided 0.8                 # 80% of seeds start from a corpus prefix that reached something new
 ```
-The corpus (`.fz/corpus/`) collects action prefixes that first reached a new route, UI state (which controls and
-dialogs exist, not typed text) or milestone. It is frozen per run, so a fixed seed is still deterministic against a
-given corpus; `--no-corpus` ignores it. `--browser firefox,webkit` (or `all`) adds engines; `--junit out.xml` for CI.
+The corpus (`.fz/corpus/`, one per start page x navigation x profile) collects action prefixes that first reached a
+new route, UI state (which controls and dialogs exist, not typed text), app state or milestone. It is frozen per run,
+so a fixed seed is still deterministic against a given corpus; `--no-corpus` ignores it. A replayed prefix counts
+toward `--steps` (at least a third stay exploration). Prefixes whose actions keep failing to run are stale and pruned;
+a corpus written by an incompatible fz is ignored, not misread. In CI, restore it from main (see the workflow).
+Profiles: `--profile <name>` (or `FZ_PROFILE`) for an agent session plays that role; config `profiles` say how to
+set one up (`setup` flows) and login receives `{profile}`. `--browser firefox,webkit` (or `all`) adds engines; `--junit out.xml` for CI.
 
 ## Writing a repro
 A failing `fz fuzz` writes one. To hand-write one from exploration:

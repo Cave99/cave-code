@@ -1,5 +1,5 @@
 // Declarative AppAdapter: wire most apps from config, no adapter code.
-// Every string may contain {tenant} (and {id} for openDoc); commands also get
+// Every string may contain {tenant}, {profile} (and {id} for openDoc); commands also get
 // FZ_TENANT / FZ_BASE_URL in their environment.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -44,16 +44,16 @@ const sub = (v: unknown, vars: Record<string, string>): unknown =>
       : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, sub(x, vars)])) : v;
 
 async function request(ctx: AdapterCtx, r: Req, label: string) {
-  const vars = { tenant: ctx.tenant };
+  const vars = { tenant: ctx.tenant, profile: ctx.profile ?? '' };
   const headers = r.headers ? (sub(r.headers, vars) as Record<string, string>) : undefined;
   const res = 'post' in r
-    ? await ctx.context.request.post(sub(r.post, vars) as string, { data: sub(r.data ?? { tenant: '{tenant}' }, vars), headers })
+    ? await ctx.context.request.post(sub(r.post, vars) as string, { data: sub(r.data ?? { tenant: '{tenant}', ...(ctx.profile ? { profile: '{profile}' } : {}) }, vars), headers })
     : await ctx.context.request.get(sub(r.get, vars) as string, { headers });
   if (!res.ok()) throw new Error(`${label}: ${'post' in r ? r.post : r.get} -> ${res.status()} (app running in dev/test mode at ${ctx.baseURL}?)`);
 }
 
 function command(ctx: AdapterCtx, c: Cmd, env: Record<string, string> = {}) {
-  execSync(sub(c.command, { tenant: ctx.tenant }) as string, { stdio: 'pipe', env: { ...process.env, FZ_TENANT: ctx.tenant, FZ_BASE_URL: ctx.baseURL, ...env } });
+  execSync(sub(c.command, { tenant: ctx.tenant, profile: ctx.profile ?? '' }) as string, { stdio: 'pipe', env: { ...process.env, FZ_TENANT: ctx.tenant, FZ_PROFILE: ctx.profile ?? '', FZ_BASE_URL: ctx.baseURL, ...env } });
 }
 
 function fixtures(dir: string, name?: string) {
@@ -90,7 +90,7 @@ export function httpApp(spec: HttpAppSpec): AppAdapter {
       } else if ('form' in l) {
         const f = l.form;
         await ctx.page.goto(f.url);
-        for (const [t, val] of Object.entries(f.fields)) await locate(ctx.page, target(t)).fill(sub(val, { tenant: ctx.tenant }) as string);
+        for (const [t, val] of Object.entries(f.fields)) await locate(ctx.page, target(t)).fill(sub(val, { tenant: ctx.tenant, profile: ctx.profile ?? '' }) as string);
         await locate(ctx.page, target(f.submit)).click();
         if (f.waitForURL) await ctx.page.waitForURL(new RegExp(f.waitForURL));
         else await ctx.page.waitForLoadState('networkidle');
@@ -111,7 +111,7 @@ export function httpApp(spec: HttpAppSpec): AppAdapter {
       await request(ctx, { post: sd.post, data: { [sd.key ?? 'docs']: fixtures(ctx.fixturesDir, name), tenant: ctx.tenant } }, 'seed');
     },
     async openDoc(ctx, id) {
-      await ctx.page.goto(sub(open.url, { id: encodeURIComponent(id), tenant: ctx.tenant }) as string, { waitUntil: 'domcontentloaded' });
+      await ctx.page.goto(sub(open.url, { id: encodeURIComponent(id), tenant: ctx.tenant, profile: ctx.profile ?? '' }) as string, { waitUntil: 'domcontentloaded' });
       if (!open.ready) return void (await ctx.page.waitForLoadState('load'));
       await locate(ctx.page, target(open.ready)).waitFor({ timeout: 10000 }).catch((e) => {
         throw new Error(/login|sign-?in/i.test(ctx.page.url()) ? `redirected to ${new URL(ctx.page.url()).pathname}: run \`fz login\` first` : `${open.ready} did not appear for ${id}: ${e.message.split('\n')[0]}`);

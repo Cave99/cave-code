@@ -15,7 +15,7 @@ const sessions = new Map<string, Session>();
 const queues = new Map<string, Promise<unknown>>();
 const starting = new Map<string, Promise<Session>>();
 
-async function get(id: string, tenant?: string): Promise<Session> {
+async function get(id: string, tenant?: string, profile?: string): Promise<Session> {
   const s = sessions.get(id);
   if (s) {
     if (tenant && s.tenant !== tenant) throw new Error(`session ${id} already uses tenant ${s.tenant}; fz stop --session ${id} first`);
@@ -25,7 +25,7 @@ async function get(id: string, tenant?: string): Promise<Session> {
     starting.set(id, (async () => {
       // An explicitly chosen tenant means "share data with other sessions": multi-user
       // mode, so allowlist rules scoped onlyIn: 'collab' (e.g. an expected 409) apply.
-      const ns = new Session(cfg, { id, tenant, collab: !!tenant && tenant !== id });
+      const ns = new Session(cfg, { id, tenant, profile, collab: !!tenant && tenant !== id });
       await ns.start({ browser });
       sessions.set(id, ns);
       starting.delete(id);
@@ -51,14 +51,14 @@ const server = http.createServer((req, res) => {
       if (s) { sessions.delete(id); queues.delete(id); await s.close(); }
       return reply({ ok: true, text: s ? `closed session ${id}` : `no session ${id}` });
     }
-    const { argv, session = 'default', tenant } = JSON.parse(body || '{}');
+    const { argv, session = 'default', tenant, profile } = JSON.parse(body || '{}');
     if (argv?.[0] === 'sessions') {
       const rows = [...sessions.values()].map((s) => ({ id: s.id, tenant: s.tenant, url: s.page.url(), log: s.log.length, idleSec: Math.round((Date.now() - s.lastUsed) / 1000) }));
       return reply({ ok: true, text: rows.map((r) => `${r.id} tenant=${r.tenant} ${r.url} log=${r.log} idle=${r.idleSec}s`).join('\n') || '(none)', data: rows });
     }
     // Serialize per session only: different sessions run concurrently.
     const prev = queues.get(session) ?? Promise.resolve();
-    const next = prev.then(async () => (await get(session, tenant)).run(argv));
+    const next = prev.then(async () => (await get(session, tenant, profile)).run(argv));
     queues.set(session, next.catch(() => {}));
     next.then(reply, (e) => reply({ ok: false, text: String(e), errors: [String(e)] }));
   });

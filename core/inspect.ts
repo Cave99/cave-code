@@ -56,7 +56,10 @@ export function parseSnapshot(yaml: string): Node[] {
 }
 
 /** Non-interactive visible text (prices, totals, status lines, headings, cells). */
-export interface TextLeaf { ctx: string; role: string; text: string }
+export interface TextLeaf { ctx: string; role: string; text: string; name?: string }
+
+/** Live regions and value displays: what an app announces as a result (totals, status, alerts). */
+export const LIVE = new Set(['status', 'alert', 'timer', 'log', 'meter', 'progressbar', 'marquee']);
 
 /** Roles whose accessible name IS their visible text. */
 const TEXTY = new Set(['heading', 'cell', 'gridcell', 'columnheader', 'rowheader', 'status', 'alert', 'paragraph', 'listitem', 'term', 'definition', 'note', 'caption', 'log', 'marquee', 'timer', 'strong', 'emphasis', 'mark', 'code', 'blockquote']);
@@ -74,8 +77,9 @@ export function textLeaves(yaml: string): TextLeaf[] {
     const name = rawName ? JSON.parse(`"${rawName}"`) : '';
     const ctx = [...stack].reverse().find((s) => s.label)?.label ?? '';
     if (!skip && !INTERACTIVE.has(role)) {
-      const t = (text?.replace(/^"|"$/g, '') ?? '').trim() || (TEXTY.has(role) ? name : '');
-      if (t && t.length <= 200) out.push({ ctx, role, text: t });
+      // An empty live region announces nothing: don't report its label as its value.
+      const t = (text?.replace(/^"|"$/g, '') ?? '').trim() || (TEXTY.has(role) && !LIVE.has(role) ? name : '');
+      if (t && t.length <= 200) out.push({ ctx, role, text: t, ...(name && name !== t ? { name } : {}) });
     }
     // Editors and form controls carry user-typed text: keep it out (their values diff as items).
     stack.push({ depth, label: CONTAINERS.has(role) || role === 'region' || role === 'main' || role === 'article' ? `${role}${name ? ` ${JSON.stringify(name)}` : ''}` : '', skip: INTERACTIVE.has(role) });
@@ -120,6 +124,13 @@ export function diffTexts(before: TextLeaf[], after: TextLeaf[], cap = 8): strin
   }
   lines.push(...changed, ...added, ...removed);
   return lines.length > cap ? [...lines.slice(0, cap), `(+${lines.length - cap} more text changes; inspect --values)`] : lines;
+}
+
+/** Live values for the compact view: `= status "Total" "$90.00"`, at most `cap` lines. */
+export function formatLive(ts: TextLeaf[], cap = 10): string {
+  const live = ts.filter((t) => LIVE.has(t.role));
+  const lines = live.slice(0, cap).map((t) => `= ${t.role}${t.name ? ` ${JSON.stringify(t.name)}` : ''} ${JSON.stringify(t.text.length > 60 ? t.text.slice(0, 57) + '...' : t.text)}`);
+  return lines.join('\n') + (live.length > cap ? `\n(+${live.length - cap} live values; inspect --values)` : '');
 }
 
 export function formatTexts(ts: TextLeaf[]): string {

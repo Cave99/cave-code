@@ -148,7 +148,7 @@ const server = http.createServer(async (req, res) => {
   if (m === 'GET' && p === '/products') {
     const items = PRODUCTS.map((x) => `<li><span>${x.name} ${money(x.cents)}</span> <form method="post" action="/cart/add" style="display:inline"><input type="hidden" name="sku" value="${x.sku}"><button>Add ${x.name} to cart</button></form></li>`).join('');
     const n = Object.values(s.cart).reduce((a, b) => a + b, 0);
-    return send(200, page('Products', `<h1>Products</h1><ul aria-label="Products">${items}</ul><p><a href="/cart">Cart (${n})</a></p>`, { tenant }));
+    return send(200, page('Products', `<h1>Products</h1><ul aria-label="Products">${items}</ul><p><a href="/cart">Cart (${n})</a></p><p>Past orders: <output aria-label="Past orders">${s.orders.length}</output></p>`, { tenant }));
   }
   if (m === 'POST' && p === '/cart/add') { const b = await body(req); if (PRODUCTS.some((x) => x.sku === b.sku)) s.cart[b.sku] = Math.min(99, (s.cart[b.sku] ?? 0) + 1); return redirect('/cart'); }
   if (m === 'GET' && p === '/cart') {

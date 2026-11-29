@@ -3,6 +3,7 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
   schedule:
     - cron: '17 3 * * *' # nightly exploratory sweep with fresh seeds + the detection benchmark
 jobs:
@@ -17,6 +18,15 @@ jobs:
       # No `playwright install`: fz ships its own Chromium (vendor/chromium). doctor unpacks it
       # and checks the OS has its shared libraries.
       - run: node bin/fz.js doctor --no-app
+      # Guided-fuzzing corpus: PRs restore the newest one a trusted main/nightly run published;
+      # only main and nightly runs save (see the save step at the end). fz ignores a corpus whose
+      # format is incompatible and reports prefixes that went stale.
+      - uses: actions/cache/restore@v4
+        with:
+          path: .fz/corpus
+          key: fz-corpus-demo-${{ github.sha }}
+          restore-keys: fz-corpus-demo-
+      - run: node bin/fz.js corpus
       - run: npx tsc -p .
       - run: npm test
       - name: Prod bundle must not expose dev-only bridges
@@ -41,6 +51,11 @@ jobs:
         run: node bin/fz.js fuzz --steps 40 --seed 1 --runs 8 --workers 4 --navigation follow
       - name: Package builds
         run: npm run build && npm pack --dry-run > /dev/null
+      - if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/cache/save@v4
+        with:
+          path: .fz/corpus
+          key: fz-corpus-demo-${{ github.sha }}
       - if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -70,6 +85,11 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci
         working-directory: .
+      - uses: actions/cache/restore@v4
+        with:
+          path: examples/reference-shop/.fz/corpus
+          key: fz-corpus-shop-${{ matrix.shard }}-${{ github.sha }}
+          restore-keys: fz-corpus-shop-${{ matrix.shard }}-
       - name: Start the shop
         run: |
           node server.mjs > shop.log 2>&1 &
@@ -77,8 +97,13 @@ jobs:
           cat shop.log; exit 1
       - run: node ../../bin/fz.js doctor
       - run: node ../../bin/fz.js checks --viewport all --junit reports/checks-${{ matrix.shard }}.xml
-      - name: Fuzz (this shard of 16 seeds x 2 viewports)
-        run: node ../../bin/fz.js fuzz --runs 16 --seed 1 --shard ${{ matrix.shard }}/2 --coverage-out reports/coverage-${{ matrix.shard }}.json --junit reports/fuzz-${{ matrix.shard }}.xml
+      - name: Fuzz (this shard of 12 seeds x 2 viewports x 2 profiles)
+        run: node ../../bin/fz.js fuzz --runs 12 --seed 1 --profile all --shard ${{ matrix.shard }}/2 --coverage-out reports/coverage-${{ matrix.shard }}.json --junit reports/fuzz-${{ matrix.shard }}.xml
+      - if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/cache/save@v4
+        with:
+          path: examples/reference-shop/.fz/corpus
+          key: fz-corpus-shop-${{ matrix.shard }}-${{ github.sha }}
       - if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -99,25 +124,36 @@ jobs:
         with: { pattern: shop-*, merge-multiple: true, path: shop-artifacts }
       - name: Merged coverage must reach review and confirmation, and assert both invariants
         working-directory: examples/reference-shop
-        run: node ../../bin/fz.js coverage ../../shop-artifacts/reports/coverage-*.json --require milestone:review,milestone:confirmed,invariant:totals-add-up,invariant:coupon-is-20-percent
+        run: >-
+          node ../../bin/fz.js coverage ../../shop-artifacts/reports/coverage-*.json
+          --require milestone:review,milestone:confirmed,invariant:totals-add-up,invariant:coupon-is-20-percent
+          --require '[profile=returning,viewport=mobile]milestone:review+invariant:totals-add-up@review'
+          --require '[profile=new]milestone:coupon+invariant:coupon-is-20-percent@coupon'
 
   # The installed package, not the source checkout: pack it, install it into fresh CommonJS and
   # ESM projects, scaffold a config, and run the shop's checks through `npx fz`.
+  # `lean` is the package without the bundled browser, for CI that manages browsers itself.
   packed-install:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
-      matrix: { type: [commonjs, module] }
+      matrix:
+        include:
+          - { type: commonjs, flavor: full }
+          - { type: module, flavor: full }
+          - { type: commonjs, flavor: lean }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
-      - run: npm ci && npm run build && npm pack
-      - name: Fresh ${{ matrix.type }} host project
+      - run: npm ci && npm run build
+      - run: ${{ matrix.flavor == 'lean' && 'node scripts/pack-lean.mjs' || 'npm pack' }}
+      - name: Fresh ${{ matrix.type }} host project (${{ matrix.flavor }})
         run: |
           mkdir -p /tmp/host && cd /tmp/host
           npm init -y > /dev/null && npm pkg set type=${{ matrix.type }}
           npm install "$GITHUB_WORKSPACE"/fz-*.tgz
+          if [ "${{ matrix.flavor }}" = lean ]; then npx playwright install --with-deps chromium; fi
           npx fz init --url http://localhost:5180
           npx fz config > /dev/null
           npx fz doctor --no-app
@@ -127,6 +163,34 @@ jobs:
           for i in $(seq 1 30); do curl -sf http://localhost:5180/login > /dev/null && break; sleep 1; done
           sed "s#from '../../index.ts'#from 'fz'#" examples/reference-shop/fuzz.config.mts > /tmp/host/fuzz.config.mts
           cd /tmp/host && npx fz checks && npx fz fuzz --runs 2 --steps 15 --seed 1
+
+  # Firefox and WebKit: not bundled, so this job installs them the usual way and runs the shop's
+  # checks and a short fuzz in each.
+  engines:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run: { working-directory: examples/reference-shop }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci && npx playwright install --with-deps firefox webkit
+        working-directory: .
+      - name: Start the shop
+        run: |
+          node server.mjs > shop.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://localhost:5180/login > /dev/null && exit 0; sleep 1; done
+          cat shop.log; exit 1
+      - run: node ../../bin/fz.js checks --browser firefox,webkit --viewport all --junit reports/engines-checks.xml
+      - run: node ../../bin/fz.js fuzz --browser firefox,webkit --runs 3 --steps 20 --seed 1 --no-corpus --junit reports/engines-fuzz.xml
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: engines
+          path: |
+            examples/reference-shop/reports/
+            examples/reference-shop/repro/
 
   bench:
     if: github.event_name == 'schedule' || contains(github.event.head_commit.message, '[bench]')

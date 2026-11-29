@@ -13,7 +13,10 @@ npx fz doctor                                    # walks the setup and prints a 
 pure Node (about 3s, no `playwright install`, no download, no system `tar`/`xz`). The OS still has to provide
 Chromium's shared libraries (`fz doctor` lists any that are missing; `deb.deps` names them). macOS, Windows and Linux
 arm64 fall back to Playwright's own browser until a bundle for that platform is added
-(`node scripts/vendor-chromium.mjs <dir>`). Firefox/WebKit (`--browser`) and headed runs use `npx playwright install`.
+(`node scripts/vendor-chromium.mjs <dir>`). Firefox/WebKit (`--browser`, exercised in CI by the `engines` job) and
+headed runs use `npx playwright install`. **Lean install:** CI that already manages browsers can use the package
+without the bundle (`npm run pack:lean` -> `fz-lean-<v>.tgz`, ~0.1MB); fz then launches Playwright's Chromium or
+`FZ_CHROMIUM`.
 
 Or try it here:
 ```sh
@@ -37,17 +40,30 @@ business rules users care about as `invariants` (asserted wherever they apply) a
 `fz config` and the first line of every `fz fuzz` say which checks are on, which are off, and why.
 
 Every run ends with what it **actually exercised**: routes, `milestones` reached per run, how often each invariant was
-asserted (and which were **never** asserted), which checks ran, and why steps were skipped. Merged across workers,
-seeds and CI shards (`fz coverage .fz/cov-*.json`); `--require milestone:review,invariant:totals-add-up>=3` fails a
-green run that never got there. Seeds can start from a **corpus** of action prefixes that first reached a new route,
-UI state or milestone (`fuzz.guided`), so more seeds buy depth instead of re-exploring the start page.
+asserted (and which were **never** asserted), which checks ran, app states seen, why steps were skipped, and the same
+broken down per configuration (viewport x browser x **profile**). Merged across workers, seeds and CI shards
+(`fz coverage .fz/cov-*.json`). `--require` fails a green run that never got there, in aggregate
+(`milestone:review,invariant:totals-add-up>=3`) or as one condition that must hold **in a single run** of a given
+configuration: `'[viewport=mobile,profile=returning]milestone:confirmed+invariant:final-total@confirmed'` = a
+returning customer reached confirmation on mobile and the final-total rule was checked *on that page*.
+
+**Profiles** (`profiles: { returning: { setup: ['place-past-order'] } }`, `--profile all`) make roles and account
+states a fuzzing and coverage dimension; login sees `{profile}`. **App states** (`states: async (h) => [...]`) record
+what controls alone don't show (account tier, pending jobs) as coverage and corpus novelty.
+
+Seeds can start from a **corpus** of action prefixes that first reached a new route, UI state, app state or milestone
+(`fuzz.guided`), so more seeds buy depth instead of re-exploring the start page. The corpus is versioned and records
+its provenance; CI restores the one a trusted main/nightly run saved into PR runs (`actions/cache`, see the workflow).
+Each run reports how many replayed prefixes still ran cleanly, prunes stale ones (`fz corpus`), and splits time into
+prefix replay vs exploring. A prefix counts toward `--steps`. `--budget 5m` time-boxes a run.
 ```
 coverage: 16 runs, 568 actions, 4 routes, desktop/chromium mobile/chromium
   routes: /cart 344, /products 126, /checkout/review 34, /orders/:id 6
   milestones: cart 16/16, coupon 10/16, review 14/16, confirmed 4/16
   asserted: totals-add-up 304, coupon-is-20-percent 110
 ```
-Detection on planted defects, compared with a conventional happy-path test: [bench/RESULTS.md](bench/RESULTS.md).
+Detection on planted defects at matched budgets, against a happy-path test and a 32-scenario parameterized
+Playwright suite: [bench/RESULTS.md](bench/RESULTS.md).
 
 | Invariant | When |
 |---|---|
@@ -101,7 +117,7 @@ adapters/app/         demo-notes.ts: 10 lines of config on top of http.ts
 adapters/editor/      tiptap.ts (ProseMirror handle); contenteditable.ts (any contenteditable, read from the DOM)
 examples/demo-notes/  editor example target (tenant-scoped test endpoints)
 examples/reference-shop/  multi-route shop, no deps: invariants, milestones, checks with prerequisites, planted bugs
-bench/                detection benchmark: planted defects, fz vs a happy-path Playwright test
+bench/                detection benchmark at matched budgets: planted defects; fz vs happy-path and parameterized suites
 vendor/chromium/      the bundled browser (scripts/vendor-chromium.mjs refreshes it)
 tests/                node:test unit tests (core logic, httpApp tenant forwarding, CJS config loading)
 vercel.json           disables Vercel Git deployments (the old Next.js app is gone; delete to re-enable)

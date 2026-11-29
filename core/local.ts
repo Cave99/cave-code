@@ -81,6 +81,20 @@ async function pool(cfg: Cfg, n: number, tag: string, collab = false, browserNam
 
 const defined = (cfg: Cfg): Defined => ({ milestones: Object.keys(cfg.milestones), invariants: Object.keys(cfg.invariants), checks: Object.keys(cfg.checks) });
 
+/** --profile a,b | all; [''] = run without a profile. */
+function profilesOf(cfg: Cfg, flag: unknown, dflt: string[]): string[] {
+  const ps = flag === 'all' ? Object.keys(cfg.profiles) : flag !== undefined ? String(flag).split(',').filter(Boolean) : dflt;
+  for (const p of ps) if (!cfg.profiles[p]) throw new Error(`unknown profile ${p}; defined: ${Object.keys(cfg.profiles).join(', ') || '(none)'}`);
+  return ps.length ? ps : [''];
+}
+
+/** "90", "90s", "2m" -> ms. */
+export function parseDuration(s: string): number {
+  const m = /^(\d+(?:\.\d+)?)(ms|s|m)?$/.exec(s.trim());
+  if (!m) throw new Error(`bad duration ${s} (e.g. 90s, 2m)`);
+  return Number(m[1]) * (m[2] === 'm' ? 60000 : m[2] === 'ms' ? 1 : 1000);
+}
+
 function browsersOf(cfg: Cfg, flag: unknown): BrowserName[] {
   const bs = (flag === 'all' ? BROWSERS : flag ? String(flag).split(',') : cfg.fuzz.browsers) as BrowserName[];
   for (const b of bs) if (!BROWSERS.includes(b)) throw new Error(`unknown browser ${b}; one of ${BROWSERS.join(', ')} (or all)`);
@@ -100,14 +114,14 @@ function shardOf(flag: unknown): { i: number; n: number } {
  * flaky (timing-dependent). Flaky is still a real signal (races are bugs) but CI can treat it
  * differently (`--flaky warn`).
  */
-async function confirm(runners: RunLike[], o: RunOutcome, k: number, opts: { doc: string; strict: boolean; viewport: string; navigation: 'return' | 'follow' }): Promise<{ reproduced: number; of: number }> {
+async function confirm(runners: RunLike[], o: RunOutcome, k: number, opts: { doc: string; strict: boolean; viewport: string; navigation: 'return' | 'follow'; profile?: string }): Promise<{ reproduced: number; of: number }> {
   if (k <= 0) return { reproduced: k, of: k };
   let next = 0;
   let reproduced = 0;
   await Promise.all(runners.slice(0, k).map(async (r) => {
     while (next < k) {
       next++;
-      const x = await r.run({ doc: opts.doc, actions: o.actions, strict: opts.strict, viewport: opts.viewport, navigation: opts.navigation });
+      const x = await r.run({ doc: opts.doc, actions: o.actions, strict: opts.strict, viewport: opts.viewport, navigation: opts.navigation, profile: opts.profile });
       if (sameBug(o.failure!.key!, x.failure)) reproduced++;
     }
   }));
@@ -121,7 +135,8 @@ function emitCoverage(cfg: Cfg, cov: Coverage, out?: string) {
   return file;
 }
 
-const listOpt = (v: unknown): string[] => (Array.isArray(v) ? v : v ? [v] : []).flatMap((x) => String(x).split(',')).map((s) => s.trim()).filter(Boolean);
+/** Repeatable, comma-separated option values; commas inside [...] qualifiers don't split. */
+export const listOpt = (v: unknown): string[] => (Array.isArray(v) ? v : v ? [v] : []).flatMap((x) => String(x).split(/,(?![^\[]*\])/)).map((s) => s.trim()).filter(Boolean);
 
 async function fuzz(cfg: Cfg, args: string[]): Promise<Result> {
   const { values: v } = parseArgs({
@@ -129,7 +144,7 @@ async function fuzz(cfg: Cfg, args: string[]): Promise<Result> {
     options: {
       steps: { type: 'string' }, seed: { type: 'string' }, doc: { type: 'string' }, 'no-shrink': { type: 'boolean' }, runs: { type: 'string' }, workers: { type: 'string' }, strict: { type: 'boolean' },
       viewport: { type: 'string' }, browser: { type: 'string' }, collab: { type: 'boolean' }, navigation: { type: 'string' }, shard: { type: 'string' }, require: { type: 'string', multiple: true },
-      'no-corpus': { type: 'boolean' }, guided: { type: 'string' }, 'coverage-out': { type: 'string' }, junit: { type: 'string' }, confirm: { type: 'string' }, flaky: { type: 'string' }, json: { type: 'boolean' },
+      'no-corpus': { type: 'boolean' }, guided: { type: 'string' }, profile: { type: 'string' }, budget: { type: 'string' }, 'coverage-out': { type: 'string' }, junit: { type: 'string' }, confirm: { type: 'string' }, flaky: { type: 'string' }, json: { type: 'boolean' },
     },
     strict: true,
   });
@@ -149,15 +164,31 @@ async function fuzz(cfg: Cfg, args: string[]): Promise<Result> {
   const vps = v.viewport === 'all' ? Object.keys(cfg.viewports) : v.viewport ? [String(v.viewport)] : cfg.fuzz.viewports;
   for (const vp of vps) resolveViewport(cfg, vp); // fail fast on a typo
   const browsers = browsersOf(cfg, v.browser);
+  const profiles = profilesOf(cfg, v.profile, cfg.fuzz.profiles);
   const shard = shardOf(v.shard);
-  // Jobs = seeds x viewports x browsers, in a fixed order; the first failing job in that order is reported.
-  const allJobs = browsers.flatMap((b) => Array.from({ length: runs }, (_, i) => vps.map((vp) => ({ seed: seed0 + i, vp, b }))).flat());
+  // --budget 90s: run as many jobs as fit (each started job finishes). Deterministic per job,
+  // but how many jobs run depends on machine speed.
+  const budgetMs = v.budget ? parseDuration(String(v.budget)) : 0;
+  const deadline = budgetMs ? Date.now() + budgetMs : Infinity;
+  // Jobs = profiles x browsers x seeds x viewports, in a fixed order; the first failing job in that order is reported.
+  const allJobs = browsers.flatMap((b) => profiles.flatMap((p) => Array.from({ length: runs }, (_, i) => vps.map((vp) => ({ seed: seed0 + i, vp, b, p }))).flat()));
   const jobs = allJobs.filter((_, i) => i % shard.n === shard.i);
-  const corpus = new Corpus(v['no-corpus'] ? null : path.join(cfg.root, '.fz', 'corpus', `${doc}-${navigation}${collab ? '-collab' : ''}.json`));
+  const docOf = (p: string) => (p && cfg.profiles[p]?.doc) || doc;
+  // One corpus per start doc x navigation x collab x profile: a prefix only makes sense where it was found.
+  const corpora = new Map<string, Corpus>();
+  const corpusOf = (p: string) => {
+    if (!corpora.has(p)) corpora.set(p, new Corpus(v['no-corpus'] ? null : path.join(cfg.root, '.fz', 'corpus', `${docOf(p)}-${navigation}${collab ? '-collab' : ''}${p ? `-${p}` : ''}.json`)));
+    return corpora.get(p)!;
+  };
+  const picked = new Map<number, ReturnType<Corpus['pick']>>();
   const lines: string[] = [coverageLine(cfg)];
-  if (corpus.size && guided > 0) lines.push(`corpus: ${corpus.size} prefixes (guided ${guided})`);
+  for (const p of profiles) {
+    const c = corpusOf(p);
+    if (c.file && guided > 0 && c.load.status !== 'new') lines.push(`corpus${p ? ` [${p}]` : ''}: ${c.load.detail}${c.load.status === 'loaded' ? `; ${c.size} usable (guided ${guided})` : ''}`);
+  }
   const t0 = Date.now();
-  const tag = (seed: number, vp: string, b: string) => `${seed}${vp === 'desktop' ? '' : `-${vp}`}${b === 'chromium' ? '' : `-${b}`}${collab ? '-collab' : ''}`;
+  const tag = (seed: number, vp: string, b: string, p = '') => `${seed}${vp === 'desktop' ? '' : `-${vp}`}${b === 'chromium' ? '' : `-${b}`}${p ? `-${p}` : ''}${collab ? '-collab' : ''}`;
+  let budgetCut = 0;
   const results = new Map<number, RunOutcome>();
   const okLines: string[] = [];
   const failLines: string[] = [];
@@ -174,41 +205,44 @@ async function fuzz(cfg: Cfg, args: string[]): Promise<Result> {
       let next = 0;
       await Promise.all(runners.map(async (r) => {
         while (next < mine.length) {
-          const { seed, vp, idx } = mine[next++];
+          if (Date.now() > deadline) { budgetCut = mine.length - next; break; }
+          const { seed, vp, idx, p } = mine[next++];
           if (idx > firstFail) break;
-          const entry = corpus.pick(seed, guided);
-          const o = await r.run({ doc, prefix: entry?.actions, gen: { rng: new Rng(seed), steps }, strict, viewport: vp, navigation });
+          const entry = corpusOf(p).pick(seed, guided);
+          picked.set(idx, entry);
+          const o = await r.run({ doc: docOf(p), prefix: entry?.actions, gen: { rng: new Rng(seed), steps }, strict, viewport: vp, navigation, profile: p });
           results.set(idx, o);
           if (o.failure) firstFail = Math.min(firstFail, idx);
         }
       }));
       if (firstFail === Infinity) continue;
       const o = results.get(firstFail)!;
-      const { seed, vp } = jobs[firstFail];
+      const { seed, vp, p } = jobs[firstFail];
+      const jdoc = docOf(p);
       const f = o.failure!;
-      const c = await confirm(runners, o, k, { doc, strict, viewport: vp, navigation });
+      const c = await confirm(runners, o, k, { doc: jdoc, strict, viewport: vp, navigation, profile: p });
       const flaky = k > 0 && c.reproduced < c.of;
-      const meta = { seed, doc, viewport: vp, browser: b, collab, navigation, avoid: cfg.fuzz.avoid, stepBudget: steps, baseURL: cfg.baseURL, strict, confirmed: c };
+      const meta = { seed, doc: jdoc, viewport: vp, browser: b, profile: p, collab, navigation, avoid: cfg.fuzz.avoid, stepBudget: steps, baseURL: cfg.baseURL, strict, confirmed: c };
       const dir = writeRepro(cfg, meta, o);
-      const out: string[] = [summary(o), `seed=${seed} viewport=${vp} browser=${b}${collab ? ' collab' : ''} steps=${steps} actions=${o.actions.length} skipped=${o.skipped.length} ${o.ms}ms`, `repro: ${rel(dir)}  screenshot: ${rel(path.join(dir, 'failure.png'))}`];
+      const out: string[] = [summary(o), `seed=${seed} viewport=${vp} browser=${b}${p ? ` profile=${p}` : ''}${collab ? ' collab' : ''} steps=${steps} actions=${o.actions.length} skipped=${o.skipped.length} ${o.ms}ms`, `repro: ${rel(dir)}  screenshot: ${rel(path.join(dir, 'failure.png'))}`];
       if (k > 0) out.push(flaky ? `FLAKY: reproduced ${c.reproduced}/${c.of} replays (timing-dependent; still a bug, likely a race)` : `stable: reproduced ${c.reproduced}/${c.of} replays`);
       let shrunk = o.actions;
       if (!v['no-shrink'] && !(flaky && c.reproduced === 0)) {
         const t = Date.now();
-        const r = await shrink(runners, doc, o.actions, f.key!, cfg.fuzz.shrink, (n, len) => { if (process.stderr.isTTY) process.stderr.write(`\rshrink run ${n}: ${len} actions   `); }, strict, vp, navigation);
+        const r = await shrink(runners, jdoc, o.actions, f.key!, cfg.fuzz.shrink, (n, len) => { if (process.stderr.isTTY) process.stderr.write(`\rshrink run ${n}: ${len} actions   `); }, strict, vp, navigation, p);
         if (process.stderr.isTTY) process.stderr.write('\n');
         shrunk = r.actions;
-        fs.writeFileSync(path.join(dir, 'shrunk.json'), JSON.stringify({ doc, setup: o.setup, actions: shrunk }, null, 2));
+        fs.writeFileSync(path.join(dir, 'shrunk.json'), JSON.stringify({ doc: jdoc, setup: o.setup, actions: shrunk }, null, 2));
         fs.writeFileSync(path.join(dir, 'shrunk.sh'), scriptOf(o.setup, shrunk, f.invariant, vp));
         if (r.outcome?.screenshot) fs.writeFileSync(path.join(dir, 'shrunk-failure.png'), r.outcome.screenshot);
         if (r.outcome?.failure) fs.writeFileSync(path.join(dir, 'shrunk-invariant.txt'), `${r.outcome.failure.invariant} at step ${r.outcome.failure.step}\n${r.outcome.failure.message}\n`);
         out.push(`shrunk ${o.actions.length} -> ${shrunk.length} actions in ${r.runs} runs x${runners.length} workers (${Math.round((Date.now() - t) / 1000)}s), same bug (${f.key}):`, ...shrunk.map((a) => `  fz ${displayLine(a)}`));
       }
       out.push(`replay: fz replay ${rel(dir)} --shots    export: fz export ${rel(dir)}`);
-      if (annotate) out.push(annotation(flaky && flakyMode === 'warn' ? 'warning' : 'error', `fz ${f.invariant}${flaky ? ' (flaky)' : ''}`, `${f.message}\nrepro: ${rel(dir)}\nseed ${seed}, ${vp}, ${b}`));
-      cases.push({ name: `seed ${tag(seed, vp, b)}`, classname: `fz.fuzz.${b}.${vp}`, ms: o.ms, flaky, failure: { message: `${f.invariant}: ${f.message}`, body: [summary(o), `repro: ${rel(dir)}`, ...shrunk.map((a) => `fz ${toLine(a)}`)].join('\n') } });
+      if (annotate) out.push(annotation(flaky && flakyMode === 'warn' ? 'warning' : 'error', `fz ${f.invariant}${flaky ? ' (flaky)' : ''}`, `${f.message}\nrepro: ${rel(dir)}\nseed ${seed}, ${vp}, ${b}${p ? `, ${p}` : ''}`));
+      cases.push({ name: `seed ${tag(seed, vp, b, p)}`, classname: `fz.fuzz.${b}.${vp}`, ms: o.ms, flaky, failure: { message: `${f.invariant}: ${f.message}`, body: [summary(o), `repro: ${rel(dir)}`, ...shrunk.map((a) => `fz ${toLine(a)}`)].join('\n') } });
       const ok = flaky && flakyMode === 'warn';
-      failureResult = { ok, text: '', data: { seed, viewport: vp, browser: b, collab, failure: f, flaky, confirmed: c, repro: rel(dir), actions: o.actions.map(toLine), shrunk: shrunk.map(toLine), skipped: o.skipped }, errors: ok ? [] : [summary(o)], screenshot: rel(path.join(dir, 'failure.png')) };
+      failureResult = { ok, text: '', data: { seed, viewport: vp, browser: b, profile: p, collab, failure: f, flaky, confirmed: c, repro: rel(dir), actions: o.actions.map(toLine), shrunk: shrunk.map(toLine), skipped: o.skipped }, errors: ok ? [] : [summary(o)], screenshot: rel(path.join(dir, 'failure.png')) };
       failLines.push(...out);
     } finally {
       await close();
@@ -218,23 +252,35 @@ async function fuzz(cfg: Cfg, args: string[]): Promise<Result> {
   // Per-run logs, coverage, corpus: in job order, so output is identical whatever the worker timing.
   const done = [...results].sort((a, b) => a[0] - b[0]);
   for (const [idx, o] of done) {
-    const { seed, vp, b } = jobs[idx];
-    const logFile = path.join(cfg.root, '.fz', 'runs', `seed-${tag(seed, vp, b)}.log`);
+    const { seed, vp, b, p } = jobs[idx];
+    const logFile = path.join(cfg.root, '.fz', 'runs', `seed-${tag(seed, vp, b, p)}.log`);
     fs.mkdirSync(path.dirname(logFile), { recursive: true });
     fs.writeFileSync(logFile, o.actions.map(toLine).join('\n') + '\n');
     if (!o.failure) {
-      okLines.push(`ok seed=${seed} viewport=${vp} browser=${b}${collab ? ' collab' : ''} steps=${steps} actions=${o.actions.length} skipped=${o.skipped.length} ${o.ms}ms`);
-      cases.push({ name: `seed ${tag(seed, vp, b)}`, classname: `fz.fuzz.${b}.${vp}`, ms: o.ms });
+      okLines.push(`ok seed=${seed} viewport=${vp} browser=${b}${p ? ` profile=${p}` : ''}${collab ? ' collab' : ''} steps=${steps} actions=${o.actions.length} skipped=${o.skipped.length} ${o.ms}ms${o.prefix ? ` (prefix ${o.prefix.length}${o.prefix.skipped ? `, ${o.prefix.skipped} stale` : ''})` : ''}`);
+      cases.push({ name: `seed ${tag(seed, vp, b, p)}`, classname: `fz.fuzz.${b}.${vp}`, ms: o.ms });
     }
   }
-  for (const [idx] of jobs.entries()) if (!results.has(idx)) cases.push({ name: `seed ${tag(jobs[idx].seed, jobs[idx].vp, jobs[idx].b)}`, classname: `fz.fuzz.${jobs[idx].b}.${jobs[idx].vp}`, ms: 0, skipped: 'not run: an earlier job failed' });
+  for (const [idx] of jobs.entries()) if (!results.has(idx)) cases.push({ name: `seed ${tag(jobs[idx].seed, jobs[idx].vp, jobs[idx].b, jobs[idx].p)}`, classname: `fz.fuzz.${jobs[idx].b}.${jobs[idx].vp}`, ms: 0, skipped: firstFail < Infinity ? 'not run: an earlier job failed' : 'not run: --budget reached' });
   const cov = mergeCoverage(done.map(([, o]) => o.coverage!).filter(Boolean));
+  // Corpus bookkeeping: how replayed prefixes fared, and time spent replaying vs exploring.
   let added = 0;
-  for (const [, o] of done) added += corpus.absorb(o);
-  corpus.save();
+  let replayed = 0, staleRuns = 0, prefixMs = 0, totalMs = 0;
+  for (const [idx, o] of done) {
+    totalMs += o.ms;
+    const e = picked.get(idx);
+    if (e && o.prefix) { corpusOf(jobs[idx].p).replayed(e, o.prefix.skipped); replayed++; if (o.prefix.skipped) staleRuns++; prefixMs += o.prefix.ms; }
+    added += corpusOf(jobs[idx].p).absorb(o);
+  }
+  let pruned = 0;
+  for (const c of corpora.values()) { pruned += c.prune(); c.save(); }
   const covFile = emitCoverage(cfg, cov, v['coverage-out'] as string | undefined);
   lines.push(...okLines, ...failLines);
-  lines.push(formatCoverage(cov, defined(cfg)) + `\n  (${rel(covFile)}${corpus.file ? `; corpus +${added} -> ${corpus.entries.length}` : ''})`);
+  const corpusLine = [...corpora.values()].some((c) => c.file)
+    ? `; corpus +${added} -> ${[...corpora.values()].reduce((a, c) => a + c.entries.length, 0)}${pruned ? `, ${pruned} stale pruned` : ''}${replayed ? `; ${replayed} runs replayed a prefix (${replayed - staleRuns} clean, ${staleRuns} with actions that no longer run); time: prefix replay ${(prefixMs / 1000).toFixed(1)}s, exploring ${((totalMs - prefixMs) / 1000).toFixed(1)}s` : ''}`
+    : '';
+  lines.push(formatCoverage(cov, defined(cfg)) + `\n  (${rel(covFile)}${corpusLine})`);
+  if (budgetCut) lines.push(`--budget ${v.budget}: stopped scheduling with ${budgetCut} job${budgetCut > 1 ? 's' : ''} left`);
   if (v.junit) writeJunit(String(v.junit), 'fz fuzz', cases);
   if (failureResult) {
     failureResult.text = lines.join('\n');
@@ -243,7 +289,7 @@ async function fuzz(cfg: Cfg, args: string[]): Promise<Result> {
   }
   // Requirements are judged on this machine's shard; for a sharded matrix, merge with `fz coverage`.
   const unmet = shard.n > 1 ? [] : unmetRequirements(cov, reqs);
-  if (jobs.length > 1) lines.push(`${jobs.length} jobs (${runs} seeds x ${vps.length} viewport${vps.length > 1 ? 's' : ''} x ${browsers.length} browser${browsers.length > 1 ? 's' : ''}${shard.n > 1 ? `, shard ${shard.i + 1}/${shard.n}` : ''})${collab ? ' collab' : ''} x ${steps} steps, ${Math.round((Date.now() - t0) / 100) / 10}s`);
+  if (jobs.length > 1) lines.push(`${done.length}${done.length < jobs.length ? ` of ${jobs.length}` : ''} jobs (${runs} seeds x ${vps.length} viewport${vps.length > 1 ? 's' : ''} x ${browsers.length} browser${browsers.length > 1 ? 's' : ''}${profiles.length > 1 || profiles[0] ? ` x ${profiles.length} profile${profiles.length > 1 ? 's' : ''}` : ''}${shard.n > 1 ? `, shard ${shard.i + 1}/${shard.n}` : ''})${collab ? ' collab' : ''} x ${steps} steps, ${Math.round((Date.now() - t0) / 100) / 10}s`);
   if (unmet.length) {
     lines.push(`FAIL coverage requirements not met:`, ...unmet.map((u) => `  ${u}`));
     if (annotate) lines.push(annotation('error', 'fz coverage requirement', unmet.join('\n')));
@@ -269,7 +315,7 @@ async function replay(cfg: Cfg, args: string[]): Promise<Result> {
     shots.push(`${rel(f)}  ${displayLine(argv)}`);
   } : undefined;
   try {
-    const o = await runners[0].run({ doc: rec.doc, actions: rec.actions, strict: !!v.strict || !!meta.strict, viewport: meta.viewport, navigation: meta.navigation, onStep });
+    const o = await runners[0].run({ doc: rec.doc, actions: rec.actions, strict: !!v.strict || !!meta.strict, viewport: meta.viewport, navigation: meta.navigation, profile: meta.profile ?? '', onStep });
     const expected: string = meta.failure.key ?? meta.failure.invariant;
     const steps = shots.length ? `\nsteps:\n${shots.map((s) => `  ${s}`).join('\n')}` : '';
     if (!o.failure) return { ok: true, text: `NOT REPRODUCED (${file}, ${rec.actions.length} actions): expected ${expected}; looks fixed${steps}`, data: { reproduced: false, shots } };
@@ -335,7 +381,7 @@ async function checks(cfg: Cfg, args: string[]): Promise<Result> {
         while (next < jobs.length) {
           const j = next++;
           const c = cfg.checks[jobs[j].n];
-          results.push({ k: j, o: await r.run({ doc: c.doc ?? cfg.fuzz.doc, actions: [[jobs[j].n]], viewport: jobs[j].vp, navigation: 'follow' }) });
+          results.push({ k: j, o: await r.run({ doc: checkDoc(cfg, c), actions: [[jobs[j].n]], viewport: jobs[j].vp, navigation: 'follow', profile: c.profile ?? '' }) });
         }
       }));
       results.sort((a, b) => a.k - b.k);
@@ -357,15 +403,16 @@ async function checks(cfg: Cfg, args: string[]): Promise<Result> {
         if (!o.failure) { lines.push(`ok ${label} (${o.actions.length} steps, ${o.ms}ms)`); cases.push({ name: n, classname: cls, ms: o.ms }); continue; }
         failed++;
         const c = cfg.checks[n];
-        const doc = c.doc ?? cfg.fuzz.doc;
-        const conf = await confirm(runners, o, k, { doc, strict: false, viewport: vp, navigation: 'follow' });
+        const doc = checkDoc(cfg, c);
+        const prof = c.profile ?? '';
+        const conf = await confirm(runners, o, k, { doc, strict: false, viewport: vp, navigation: 'follow', profile: prof });
         const flaky = k > 0 && conf.reproduced < conf.of;
-        const dir = writeRepro(cfg, { seed: `check-${n}`, check: n, doc, viewport: vp, browser: b, navigation: 'follow', baseURL: cfg.baseURL, confirmed: conf }, o);
+        const dir = writeRepro(cfg, { seed: `check-${n}`, check: n, doc, viewport: vp, browser: b, profile: prof, navigation: 'follow', baseURL: cfg.baseURL, confirmed: conf }, o);
         lines.push(`FAIL ${label}: ${o.failure.invariant}: ${o.failure.message}${flaky ? ` (FLAKY ${conf.reproduced}/${conf.of})` : ''}`, `  repro: ${rel(dir)}  screenshot: ${rel(path.join(dir, 'failure.png'))}  (fz replay ${rel(dir)})`);
         cases.push({ name: n, classname: cls, ms: o.ms, flaky, failure: { message: `${o.failure.invariant}: ${o.failure.message}`, body: `repro: ${rel(dir)}` } });
         if (annotate) lines.push(annotation('error', `fz check ${n}${flaky ? ' (flaky)' : ''}`, `${o.failure.message}\nrepro: ${rel(dir)}`));
         if (!v['no-shrink'] && o.actions.length > 1) {
-          const r = await shrink(runners, doc, o.actions, o.failure.key ?? failureKey(o.failure), cfg.fuzz.shrink, undefined, false, vp, 'follow');
+          const r = await shrink(runners, doc, o.actions, o.failure.key ?? failureKey(o.failure), cfg.fuzz.shrink, undefined, false, vp, 'follow', prof);
           fs.writeFileSync(path.join(dir, 'shrunk.json'), JSON.stringify({ doc, setup: o.setup, actions: r.actions }, null, 2));
           fs.writeFileSync(path.join(dir, 'shrunk.sh'), scriptOf(o.setup, r.actions, o.failure.invariant, vp));
           if (r.actions.length < o.actions.length) lines.push(`  shrunk ${o.actions.length} -> ${r.actions.length}: ${r.actions.map((a) => displayLine(a)).join(' ; ')}`);
@@ -380,6 +427,24 @@ async function checks(cfg: Cfg, args: string[]): Promise<Result> {
   const cov = mergeCoverage(covs);
   emitCoverage(cfg, cov, (v['coverage-out'] as string | undefined) ?? path.join(cfg.root, '.fz', 'coverage-checks.json'));
   return { ok: failed === 0, text: lines.join('\n'), data, errors: failed ? [`${failed} check(s) failed`] : [] };
+}
+
+const checkDoc = (cfg: Cfg, c: Cfg['checks'][string]) => c.doc ?? (c.profile ? cfg.profiles[c.profile]?.doc : undefined) ?? cfg.fuzz.doc;
+
+/** `fz corpus`: what the guided-fuzzing corpus holds, where it came from, what went stale. */
+function corpusCmd(cfg: Cfg, args: string[]): Result {
+  const { values: v } = parseArgs({ args, options: { prune: { type: 'boolean' }, json: { type: 'boolean' } }, strict: true });
+  const dir = path.join(cfg.root, '.fz', 'corpus');
+  const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.json')) : [];
+  if (!files.length) return { ok: true, text: `no corpus yet (${rel(dir)}); fz fuzz builds one`, data: [] };
+  const rows = files.map((f) => {
+    const c = new Corpus(path.join(dir, f));
+    const pruned = v.prune && c.load.status === 'loaded' ? c.prune() : 0;
+    if (pruned) c.save();
+    return { ...c.stats(), file: f, load: c.load, pruned };
+  });
+  const text = rows.map((r) => r.load.status === 'incompatible' ? `${r.file}: ${r.load.detail}` : `${r.file}: ${r.entries} prefixes (${r.usable} usable, ${r.stale} stale${r.pruned ? `, ${r.pruned} pruned` : ''}), ${r.replays} replays, milestones ${r.milestones.join(' ') || '-'}, from ${r.source || '?'}`).join('\n');
+  return { ok: true, text, data: rows };
 }
 
 /** Merge coverage files (CI shards, fuzz + checks) and judge requirements on the whole. */
@@ -402,6 +467,7 @@ export async function runLocal(name: string, args: string[], configFile: string)
     if (name === 'fuzz') return await fuzz(cfg, args);
     if (name === 'replay') return await replay(cfg, args);
     if (name === 'coverage') return coverageCmd(cfg, args);
+    if (name === 'corpus') return corpusCmd(cfg, args);
     if (name === 'check-prod') return checkProd(cfg);
     if (name === 'export') { const { exportRepro } = await import('./export.ts'); return exportRepro(cfg, args); }
     if (name === 'doctor') { const { doctor } = await import('./doctor.ts'); return await doctor(cfg, args); }

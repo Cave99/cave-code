@@ -9,7 +9,7 @@ import { chromiumExecutable, type BrowserName } from './browser.ts';
 import type { AdapterCtx, FuzzConfig, JSONValue } from './types.ts';
 import { COMMANDS, GLOBAL_OPTS, commandHelp, helpJSON, helpText } from './spec.ts';
 import { ErrorCollector, formatErrors } from './errors.ts';
-import { diffData, diffItems, diffTexts, formatItems, formatTarget, formatTexts, inspect, locate, parseTarget, type Desc, type Item, type TextLeaf } from './inspect.ts';
+import { diffData, diffItems, diffTexts, formatItems, formatLive, formatTarget, formatTexts, inspect, locate, parseTarget, type Desc, type Item, type TextLeaf } from './inspect.ts';
 import { layoutIssues } from './layout.ts';
 import { drainPerf, heapMB, installPerf, overBudget } from './perf.ts';
 import { Faults } from './faults.ts';
@@ -49,6 +49,8 @@ export interface SessionOpts {
   /** Session id: namespaces screenshots and, by default, the backend tenant. */
   id?: string;
   tenant?: string;
+  /** Profile (role/account state) name; '' = none. */
+  profile?: string;
   baseURL?: string;
   /** Viewport preset name (cfg.viewports) or WxH. */
   viewport?: string;
@@ -69,6 +71,7 @@ export class Session {
   cfg: Cfg;
   id: string;
   tenant: string;
+  profile: string;
   baseURL: string;
   browser!: Browser;
   private ownsBrowser = false;
@@ -92,6 +95,7 @@ export class Session {
     this.cfg = cfg;
     this.id = o.id ?? 'default';
     this.tenant = o.tenant ?? this.id;
+    this.profile = o.profile ?? '';
     this.baseURL = o.baseURL ?? cfg.baseURL;
     this.viewport = o.viewport ? resolveViewport(cfg, o.viewport) : { name: 'default', ...(cfg.viewport ?? { width: 1280, height: 800 }) };
     this.errors = new ErrorCollector(cfg.allowlist.filter((r) => !r.onlyIn || (r.onlyIn === 'collab' && o.collab)));
@@ -145,7 +149,7 @@ export class Session {
   }
 
   get ctx(): AdapterCtx {
-    return { page: this.page, context: this.context, baseURL: this.baseURL, fixturesDir: this.cfg.fixturesDir, tenant: this.tenant };
+    return { page: this.page, context: this.context, baseURL: this.baseURL, fixturesDir: this.cfg.fixturesDir, tenant: this.tenant, profile: this.profile };
   }
 
   /** Let the page process the event: two animation frames (falls back if the page is navigating). */
@@ -366,7 +370,9 @@ export class Session {
         }
         const data = items.map(({ ref, role, name, flags, target, container, reachable, desc }) => ({ ref, role, name, tid: desc.tid, flags, target, container, reachable }));
         const shown = v.in ? texts.filter((t) => t.ctx.startsWith(String(v.in))) : texts;
-        return { ok: true, text: formatItems(items) + (v.values && shown.length ? `\ntext:\n${formatTexts(shown)}` : ''), data: v.values ? { items: data, texts: shown } : data };
+        // Live values (status/alert/meter...) always: they are what the app announces as a result.
+        const live = v.values ? '' : formatLive(shown);
+        return { ok: true, text: formatItems(items) + (live ? `\n${live}` : '') + (v.values && shown.length ? `\ntext:\n${formatTexts(shown)}` : ''), data: v.values ? { items: data, texts: shown } : data };
       }
       case 'layout': {
         if (!v.viewports) {

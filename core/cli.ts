@@ -19,6 +19,12 @@ if (si >= 0) { session = argv[si + 1] ?? ''; argv = [...argv.slice(0, si), ...ar
 let tenant = process.env.FZ_TENANT || undefined;
 const ti = argv.indexOf('--tenant');
 if (ti >= 0) { tenant = argv[ti + 1] ?? ''; argv = [...argv.slice(0, ti), ...argv.slice(ti + 2)]; }
+// --profile <name> / FZ_PROFILE: the role/account state a new session plays (config `profiles`).
+let profile = process.env.FZ_PROFILE || undefined;
+const pi = argv.indexOf('--profile');
+// fuzz/checks take --profile themselves (a list); elsewhere it selects the session's profile.
+const localProfile = ['fuzz', 'checks'].includes(argv.find((a) => !a.startsWith('-')) ?? '');
+if (pi >= 0 && !localProfile) { profile = argv[pi + 1] ?? ''; argv = [...argv.slice(0, pi), ...argv.slice(pi + 2)]; }
 const name = argv.find((a) => !a.startsWith('-'));
 
 function emit(env: Envelope, text: string) {
@@ -107,7 +113,7 @@ async function main() {
   }
   const addr = await ensureDaemon(configFile, stateFile);
   const cmdArgv = [name, ...argv.slice(argv.indexOf(name) + 1)];
-  const res = await fetch(addr + '/run', { method: 'POST', body: JSON.stringify({ argv: cmdArgv, session, tenant }) });
+  const res = await fetch(addr + '/run', { method: 'POST', body: JSON.stringify({ argv: cmdArgv, session, tenant, profile }) });
   const r = await res.json();
   emit({ ok: r.ok, command: name, data: r.data ?? null, errors: r.errors ?? [], ...(r.screenshot ? { screenshot: r.screenshot } : {}) }, r.text);
 }

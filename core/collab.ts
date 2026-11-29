@@ -33,6 +33,7 @@ export class CollabRunner implements RunLike {
     const { a, b } = this.r;
     const cfg = a.cfg;
     if (opts.viewport) for (const x of [a, b]) x.s.viewport = resolveViewport(cfg, opts.viewport);
+    for (const x of [a, b]) x.s.profile = opts.profile ?? '';
     // User A sets the data up; user B joins it.
     const setup = [
       ...(await a.setup(opts.doc)).map((s) => ['@a', ...s]),
@@ -94,8 +95,12 @@ export class CollabRunner implements RunLike {
       if (f) await fail(f.failure, f.who, null);
     }
     out.ms = Date.now() - t0;
-    const cfgName = `${a.s.viewport.name === 'default' ? 'desktop' : a.s.viewport.name}/${a.s.browser.browserType().name()}`;
-    out.coverage = { ...mergeCoverage([a.trace.toCoverage(0, cfgName), b.trace.toCoverage(0, cfgName)]), runs: 1, actions: out.actions.length };
+    const cfgName = { viewport: a.s.viewport.name === 'default' ? 'desktop' : a.s.viewport.name, browser: a.s.browser.browserType().name(), profile: a.s.profile };
+    const merged = mergeCoverage([a.trace.toCoverage(0, cfgName), b.trace.toCoverage(0, cfgName)]);
+    // Two users, one run: one per-run record with the union of what either user reached.
+    const [ra, rb] = merged.perRun;
+    const u = (x: string[], y: string[]) => [...new Set([...x, ...y])].sort();
+    out.coverage = { ...merged, runs: 1, actions: out.actions.length, perRun: [{ ...ra, milestones: u(ra.milestones, rb.milestones), asserted: u(ra.asserted, rb.asserted), assertedAt: u(ra.assertedAt, rb.assertedAt), checks: u(ra.checks, rb.checks), routes: u(ra.routes, rb.routes), states: u(ra.states, rb.states) }] };
     return out;
   }
 

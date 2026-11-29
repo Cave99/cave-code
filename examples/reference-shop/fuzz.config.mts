@@ -31,6 +31,18 @@ export default defineConfig({
     viewports: ['desktop', 'mobile'],
     require: ['milestone:cart', 'invariant:totals-add-up'],
   },
+  // Who is shopping. `fz fuzz --profile all` runs every seed as each; coverage records which
+  // profile reached what, so "a returning customer reached confirmation on mobile" is checkable:
+  //   --require '[viewport=mobile,profile=returning]milestone:confirmed+invariant:totals-add-up@review'
+  profiles: {
+    new: { description: 'first visit, no orders' },
+    returning: { description: 'has placed an order before', setup: ['place-past-order'] },
+  },
+  // App state the controls don't show: a coverage dimension and corpus novelty.
+  states: async ({ text }) => {
+    const n = await text('status "Past orders"');
+    return n === null ? [] : [Number(n) > 0 ? 'customer:returning' : 'customer:new'];
+  },
   invariants: {
     'totals-add-up': {
       description: 'Total = subtotal - discount, wherever an order summary is shown',
@@ -61,6 +73,7 @@ export default defineConfig({
     'add-gadget': { description: 'Add a Gadget from the product list', steps: ['goto /products', `click 'button "Add Gadget to cart"'`], fuzz: true },
     'apply-save20': { description: 'Apply the SAVE20 coupon on the cart page', steps: ['goto /cart', `type 'textbox "Coupon code"' SAVE20`, `click 'button "Apply"'`], fuzz: true },
     'two-widgets': { steps: ['add-widget', 'add-widget'] },
+    'place-past-order': { description: 'Buy a gizmo, then return to the products page', steps: ['goto /products', `click 'button "Add Gizmo to cart"'`, `click 'link "Checkout"'`, `click 'button "Place order"'`, 'goto /products'] },
   },
   checks: {
     'checkout-total': {
@@ -79,6 +92,11 @@ export default defineConfig({
       requires: ['add-widget'],
       steps: [`click 'link "Checkout"'`, `click 'button "Place order"'`, `expect 'heading "Order confirmed"' visible`, `expect 'status "Charged"' text=$50.00`],
       milestone: 'confirmed',
+    },
+    'returning-customer-history': {
+      description: 'A returning customer sees their past order',
+      profile: 'returning',
+      steps: [`expect 'status "Past orders"' text=1`],
     },
   },
 });

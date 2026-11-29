@@ -35,7 +35,7 @@ export async function doctor(cfg: Cfg, args: string[]): Promise<Result> {
       if (libs.length) push({ ok: false, what: 'browser libs', detail: `missing ${libs.join(', ')}`, fix: `install the OS packages (Debian/Ubuntu: \`sudo npx playwright install-deps chromium\`; list: ${path.join(vendorDir(), 'deb.deps')})` });
     }
     const [b, lms] = await time(() => launch(true, 'chromium'));
-    push({ ok: true, what: 'browser', detail: `chromium ${b.version()} from ${exe.source} (unpack ${ms}ms, launch ${lms}ms)${m ? '' : ` — no bundled build for ${platformKey()}`}` });
+    push({ ok: true, what: 'browser', detail: `chromium ${b.version()} from ${exe.source} (${m ? `unpack ${ms}ms, ` : ''}launch ${lms}ms)` });
     await b.close();
     browserOk = true;
   } catch (e) {

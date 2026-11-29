@@ -11,7 +11,10 @@ import { spawnSync, execFileSync } from 'node:child_process';
 import { failureKey, failureKeys, sameBug } from '../core/fuzz.ts';
 import { diffTexts, textLeaves } from '../core/inspect.ts';
 import { normalizeRoute, parseNum, features } from '../core/state.ts';
-import { Trace, formatCoverage, mergeCoverage, unmetRequirements, skipClass } from '../core/coverage.ts';
+import { Trace, formatCoverage, mergeCoverage, unmetRequirements, skipClass, type Coverage } from '../core/coverage.ts';
+import { listOpt, parseDuration } from '../core/local.ts';
+import { formatLive, textLeaves as leaves } from '../core/inspect.ts';
+import { CORPUS_FORMAT, isStale } from '../core/corpus.ts';
 import { Corpus } from '../core/corpus.ts';
 import { annotation, junit } from '../core/report.ts';
 import { unpack, type VendorManifest } from '../core/browser.ts';
@@ -79,8 +82,8 @@ test('parseNum, normalizeRoute, features', () => {
 test('coverage: merge, report what was NEVER reached, and enforce requirements', () => {
   const t = new Trace();
   t.routes['/cart'] = 3; t.milestones.add('cart'); t.inv('state:totals', false); t.inv('state:totals', false); t.check('checkout', true); t.skip('error: no element matches button "X"');
-  const a = t.toCoverage(10, 'desktop/chromium');
-  const b = new Trace().toCoverage(5, 'mobile/chromium');
+  const a = t.toCoverage(10, { viewport: 'desktop', browser: 'chromium', profile: '' });
+  const b = new Trace().toCoverage(5, { viewport: 'mobile', browser: 'chromium', profile: '' });
   const m = mergeCoverage([a, b]);
   assert.equal(m.runs, 2);
   assert.equal(m.actions, 15);
@@ -183,4 +186,74 @@ test('export: fz actions become native Playwright; macros expand; collab is refu
 
 test('docText reads DOM-tree editor states too', () => {
   assert.equal(docText([{ t: 'p', c: ['Hello ', { t: 'b', c: ['world'] }] }, { t: 'p', c: ['two'] }]).trim(), 'Hello world\ntwo');
+});
+
+const runOf = (viewport: string, profile: string, ms: string[], asserted: string[], at: string[] = []) => {
+  const t = new Trace();
+  for (const m of ms) t.milestones.add(m);
+  for (const a of asserted) t.inv(`state:${a}`);
+  for (const x of at) t.assertedAt.add(x);
+  return t.toCoverage(5, { viewport, browser: 'chromium', profile });
+};
+
+test('qualified requirements: all terms in ONE run, in the named configuration', () => {
+  // Pieces exist, but in different runs/configs: the aggregate would pass, the per-run check must not.
+  const c: Coverage = mergeCoverage([
+    runOf('mobile', 'returning', ['confirmed'], []),
+    runOf('desktop', 'returning', ['confirmed'], ['final-total'], ['final-total@confirmed']),
+    runOf('mobile', 'new', ['confirmed'], ['final-total'], ['final-total@confirmed']),
+  ]);
+  assert.deepEqual(unmetRequirements(c, ['milestone:confirmed', 'invariant:final-total']), [], 'aggregate is satisfied');
+  const r = '[viewport=mobile,profile=returning]milestone:confirmed+invariant:final-total@confirmed';
+  const [miss] = unmetRequirements(c, [r]);
+  assert.match(miss, /got 0 runs with all of it \(of 1 matching runs; separately: milestone:confirmed 1, invariant:final-total@confirmed 0\)/);
+  assert.deepEqual(unmetRequirements(c, ['[profile=returning]milestone:confirmed+invariant:final-total@confirmed']), []);
+  assert.deepEqual(unmetRequirements(c, ['[viewport=mobile]milestone:confirmed>=2']), []);
+  assert.equal(unmetRequirements(c, ['[viewport=mobile]milestone:confirmed>=3']).length, 1);
+  assert.deepEqual(unmetRequirements(c, ['invariant:final-total@confirmed>=2']), [], '@milestone works in aggregate form too (runs)');
+  assert.match(unmetRequirements(c, ['[colour=red]milestone:x'])[0], /bad requirement/);
+  const txt = formatCoverage(c, { milestones: ['confirmed'], invariants: [], checks: [] });
+  assert.match(txt, /by config: mobile\/chromium\/returning confirmed 1\/1 \| desktop\/chromium\/returning confirmed 1\/1 \| mobile\/chromium\/new confirmed 1\/1/);
+});
+
+test('listOpt keeps qualifier commas; parseDuration', () => {
+  assert.deepEqual(listOpt(['[viewport=mobile,profile=a]milestone:x+check:y,route:/a', 'milestone:z']), ['[viewport=mobile,profile=a]milestone:x+check:y', 'route:/a', 'milestone:z']);
+  assert.equal(parseDuration('90s'), 90000);
+  assert.equal(parseDuration('2m'), 120000);
+  assert.equal(parseDuration('250ms'), 250);
+  assert.throws(() => parseDuration('soon'));
+});
+
+test('corpus: format-versioned, provenance recorded, stale prefixes pruned and their features forgotten', () => {
+  const dir = tmp('fz-corpus2-');
+  const f = path.join(dir, 'c.json');
+  fs.writeFileSync(f, JSON.stringify({ entries: [{ actions: [['x']], found: ['route:/a'], milestones: [] }], known: ['route:/a'] }));
+  const old = new Corpus(f);
+  assert.equal(old.load.status, 'incompatible', 'format 1 files are ignored, not misread');
+  assert.equal(old.size, 0);
+  const c = new Corpus(f);
+  c.absorb({ actions: [['a'], ['b']], features: [['route:/b', 1], ['ms:review', 2]] } as unknown as RunOutcome);
+  const [e1, e2] = c.entries;
+  for (let i = 0; i < 3; i++) c.replayed(e1, 2);
+  c.replayed(e2, 0);
+  assert.ok(isStale(e1) && !isStale(e2));
+  process.env.FZ_CORPUS_SOURCE = 'main@abc1234';
+  c.save();
+  delete process.env.FZ_CORPUS_SOURCE;
+  const d = new Corpus(f);
+  assert.equal(d.load.status, 'loaded');
+  assert.match(d.load.detail, /from main@abc1234/);
+  assert.equal(d.size, 1, 'stale entries are not picked');
+  assert.equal(d.prune(), 1);
+  assert.ok(!d.known.has('route:/b'), 'a fresh run can donate a working prefix for what the stale one found');
+  assert.ok(d.known.has('ms:review'));
+  assert.equal(JSON.parse(fs.readFileSync(f, 'utf8')).format, CORPUS_FORMAT);
+});
+
+test('inspect: live values are shown; empty live regions are not', () => {
+  const ts = leaves(`- main [ref=e1]:
+  - status "Total" [ref=e2]: $90.00
+  - status "Save state" [ref=e3]
+  - alert [ref=e4]: Unknown coupon`);
+  assert.equal(formatLive(ts), '= status "Total" "$90.00"\n= alert "Unknown coupon"');
 });

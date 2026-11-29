@@ -10,7 +10,8 @@ import { displayLine } from './shell.ts';
 import { drainPerf, heapMB, overBudget } from './perf.ts';
 import { clockJump } from './quiesce.ts';
 import { Trace, type Coverage } from './coverage.ts';
-import { checkInvariants, features, normalizeRoute, reachedMilestones } from './state.ts';
+import { checkInvariants, features, helpers, normalizeRoute, reachedMilestones } from './state.ts';
+import { tokenize } from './shell.ts';
 
 export interface Failure {
   invariant: string;
@@ -58,6 +59,8 @@ export interface RunOutcome {
   coverage?: Coverage;
   /** Coverage feature -> action index where it first appeared (corpus prefixes). */
   features?: [string, number][];
+  /** The corpus prefix this run replayed: its length, how many of its actions no longer ran, time spent. */
+  prefix?: { length: number; skipped: number; ms: number };
 }
 
 const KEYS = ['Enter', 'Backspace', 'Delete', 'Tab', 'Shift+Tab', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'Mod+B', 'Mod+I', 'Shift+Enter', 'Escape', 'ArrowDown*3', 'Backspace*4'];
@@ -87,8 +90,13 @@ export const joinArgv = (doc: string) => [['login'], ['open-doc', doc]];
 
 export interface RunOpts {
   doc: string;
-  /** Replayed before `actions`/`gen` (a corpus entry that reached an interesting state). */
+  /**
+   * Replayed before `actions`/`gen` (a corpus entry that reached an interesting state). With
+   * `gen`, it counts toward the step budget: max(steps - prefix, steps/3) generated steps follow.
+   */
   prefix?: string[][];
+  /** Profile (role/account state) to run as; '' = none. */
+  profile?: string;
   actions?: string[][];
   gen?: { rng: Rng; steps: number };
   strict?: boolean;
@@ -180,6 +188,9 @@ export class Runner {
     this.trace = new Trace();
     this.cached = null;
     const steps = join ? joinArgv(doc) : setupArgv(doc);
+    // A profile's own setup (make a returning customer, an admin with pending jobs) follows.
+    const prof = this.s.profile ? this.cfg.profiles[this.s.profile] : undefined;
+    if (!join) for (const line of prof?.setup ?? []) steps.push(tokenize(line));
     for (const a of steps) {
       const r = await this.s.run(a);
       if (!r.ok) throw new Error(`setup failed at "${a.join(' ')}": ${r.text}`);
@@ -273,9 +284,18 @@ export class Runner {
     const route = normalizeRoute(page.url());
     t.routes[route] = (t.routes[route] ?? 0) + 1;
     for (const ft of features(page.url(), items)) t.see(ft, at);
-    for (const m of await reachedMilestones(page, this.cfg.milestones)) { t.milestones.add(m); t.see(`ms:${m}`, at); }
+    const here = await reachedMilestones(page, this.cfg.milestones);
+    for (const m of here) { t.milestones.add(m); t.see(`ms:${m}`, at); }
+    if (this.cfg.states) {
+      // App state the controls don't show (role, account history, pending jobs): coverage + novelty.
+      const st = await Promise.resolve(this.cfg.states(helpers(page))).catch(() => [] as string[]);
+      for (const x of st) { t.states.add(x); t.see(`state:${route}:${x}`, at); }
+    }
     const inv = await checkInvariants(page, this.cfg.invariants);
-    for (const n of inv.evaluated) t.inv(`state:${n}`, inv.failure?.name === n);
+    for (const n of inv.evaluated) {
+      t.inv(`state:${n}`, inv.failure?.name === n);
+      for (const m of here) t.assertedAt.add(`${n}@${m}`);
+    }
     if (inv.failure) {
       this.cached = null;
       return { invariant: 'state', subject: inv.failure.name, message: `${inv.failure.name}: ${inv.failure.message}`, step: 0 };
@@ -496,13 +516,17 @@ export class Runner {
     this.navigation = opts.navigation ?? this.cfg.fuzz.navigation;
     const t0 = Date.now();
     if (opts.viewport) this.s.viewport = resolveViewport(this.cfg, opts.viewport);
+    this.s.profile = opts.profile ?? '';
     const setup = await this.setup(opts.doc);
     const out: RunOutcome = { setup, actions: [], skipped: [], ms: 0 };
     const prefix = opts.prefix ?? [];
-    const total = prefix.length + (opts.gen ? opts.gen.steps : opts.actions!.length);
-    const config = `${this.s.viewport.name === 'default' ? 'desktop' : this.s.viewport.name}/${this.s.browser.browserType().name()}`;
+    const genSteps = opts.gen ? (prefix.length ? Math.max(opts.gen.steps - prefix.length, Math.ceil(opts.gen.steps / 3)) : opts.gen.steps) : 0;
+    const total = prefix.length + (opts.gen ? genSteps : opts.actions!.length);
+    const config = { viewport: this.s.viewport.name === 'default' ? 'desktop' : this.s.viewport.name, browser: this.s.browser.browserType().name(), profile: this.s.profile };
+    let tPrefix = prefix.length ? 0 : -1;
     const finish = () => {
       out.ms = Date.now() - t0;
+      if (prefix.length) out.prefix = { length: prefix.length, skipped: out.skipped.filter((x) => x.step <= prefix.length).length, ms: tPrefix > 0 ? tPrefix - t0 : out.ms };
       out.coverage = this.trace.toCoverage(out.actions.length, config);
       out.features = [...this.trace.firstSeen];
       return out;
@@ -524,6 +548,7 @@ export class Runner {
     const first = await this.observe(0);
     if (first) { await fail(first, null); return finish(); }
     for (let i = 0; i < total; i++) {
+      if (i === prefix.length && tPrefix === 0) tPrefix = Date.now();
       const argv = i < prefix.length ? prefix[i] : opts.gen ? await this.next(opts.gen.rng) : opts.actions![i - prefix.length];
       const check = this.cfg.checks[argv[0]] ? argv[0] : null;
       const before = this.ed() ? await this.ed()!.getState(this.s.page).catch(() => null) : null;
@@ -641,7 +666,7 @@ export async function ddmin<T>(items: T[], fails: (cand: T[]) => Promise<boolean
 }
 
 /** Shrink a failing action log with a pool of runners (one per worker); keeps the same bug (failureKey). */
-export async function shrink(runners: RunLike[], doc: string, actions: string[][], key: string, budget: { maxRuns: number; maxSeconds: number }, onProgress?: (n: number, len: number) => void, strict?: boolean, viewport?: string, navigation?: 'return' | 'follow') {
+export async function shrink(runners: RunLike[], doc: string, actions: string[][], key: string, budget: { maxRuns: number; maxSeconds: number }, onProgress?: (n: number, len: number) => void, strict?: boolean, viewport?: string, navigation?: 'return' | 'follow', profile?: string) {
   const deadline = Date.now() + budget.maxSeconds * 1000;
   let runs = 0;
   let last: { len: number; o: RunOutcome } | null = null;
@@ -654,7 +679,7 @@ export async function shrink(runners: RunLike[], doc: string, actions: string[][
     runs++;
     const r = await acquire();
     try {
-      const o = await r.run({ doc, actions: cand, strict, viewport, navigation });
+      const o = await r.run({ doc, actions: cand, strict, viewport, navigation, profile });
       onProgress?.(runs, cand.length);
       const ok = sameBug(key, o.failure);
       if (ok && (!last || cand.length <= last.len)) last = { len: cand.length, o };

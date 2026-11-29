@@ -19,7 +19,8 @@
     "test": "node --test --disable-warning=ExperimentalWarning tests/*.test.ts",
     "build": "tsc -p tsconfig.build.json",
     "prepare": "tsc -p tsconfig.build.json",
-    "bench": "node bench/run.mjs"
+    "bench": "node bench/run.mjs",
+    "pack:lean": "node scripts/pack-lean.mjs"
   },
   "engines": {
     "node": ">=22.6"

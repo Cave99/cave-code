@@ -22,6 +22,7 @@ const DEFAULT_FUZZ: FuzzConfig['fuzz'] = {
   clockStepMs: 0,
   viewports: ['desktop'],
   browsers: ['chromium'],
+  profiles: [],
   guided: 0.5,
   require: [],
   confirm: 2,
@@ -70,6 +71,7 @@ export function resolveConfig(u: UserConfig, root: string): FuzzConfig & { root:
     checks: {},
     invariants: {},
     milestones: {},
+    profiles: {},
     perf: {},
     viewports: { desktop: { width: 1280, height: 800 }, mobile: { width: 375, height: 812 }, ...u.viewports },
     fixturesDir: 'fixtures',
@@ -93,6 +95,9 @@ export function resolveConfig(u: UserConfig, root: string): FuzzConfig & { root:
   // `requires` prepends prerequisite flows (recursively, each once) so a check states only its own steps.
   const expanded = Object.fromEntries(Object.keys(cfg.macros).map((n) => [n, expandRequires(cfg.macros, n)]));
   for (const [n, steps] of Object.entries(expanded)) cfg.macros[n] = { ...cfg.macros[n], steps, requires: undefined };
+  for (const p of [...cfg.fuzz.profiles, ...Object.values(cfg.checks).map((c) => c.profile).filter(Boolean) as string[]]) {
+    if (!cfg.profiles[p]) throw new Error(`profile ${p} is not defined in profiles`);
+  }
   for (const ms of Object.values(cfg.checks).map((c) => c.milestone).filter(Boolean)) {
     if (!cfg.milestones[ms!]) throw new Error(`check milestone ${ms} is not defined in milestones`);
   }
