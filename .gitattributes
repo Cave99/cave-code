@@ -1,0 +1,2 @@
+# Bundled browser chunks: binary, never diffed or merged.
+vendor/chromium/**/*.tar.br.* binary -diff

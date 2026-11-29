@@ -4,3 +4,6 @@ dist/
 repro/
 *.log
 dist/
+vendor/chromium/*/.extracted/
+fz-exports/
+*.tgz

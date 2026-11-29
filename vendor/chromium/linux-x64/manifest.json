@@ -1,0 +1,10 @@
+{
+  "version": "153.0.8010.12",
+  "revision": "1243",
+  "executable": "chrome-headless-shell",
+  "parts": [
+    "chrome-headless-shell.tar.br.000",
+    "chrome-headless-shell.tar.br.001"
+  ],
+  "sha256": "23366e41bfb69b84b635b04ab4597c9c82798a06501c62bf73e0c4075f07d04a"
+}
